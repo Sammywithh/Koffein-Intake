@@ -69,6 +69,7 @@ class ProductResearchPayload(BaseModel):
     query: str = Field(min_length=1, max_length=160)
     save_to_cache: bool = True
     allow_online: Optional[bool] = None
+    force_refresh: bool = False
 
 
 class ProductUpsertPayload(BaseModel):
@@ -256,6 +257,7 @@ def create_app(
                 query=payload.query,
                 save_to_cache=payload.save_to_cache,
                 allow_online=payload.allow_online,
+                force_refresh=payload.force_refresh,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

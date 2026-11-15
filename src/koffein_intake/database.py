@@ -346,10 +346,23 @@ class DatabaseManager:
         inserted = 0
         now = _now_iso()
         with self._lock, self._connect() as conn:
+            # Alte fehlerhafte "Booster"-Heuristik-Einträge (fälschlich als g-Pulver) bereinigen
+            conn.execute(
+                """
+                DELETE FROM products
+                WHERE source = 'heuristic'
+                  AND unit = 'g'
+                  AND normalized_name LIKE '%booster%'
+                  AND normalized_name NOT LIKE '%pulver%'
+                  AND normalized_name NOT LIKE '%powder%'
+                  AND normalized_name NOT LIKE '%pre%'
+                  AND normalized_name NOT LIKE '%scoop%'
+                """
+            )
             for item in items:
                 norm = normalize_product_name(item["name"])
                 existing = conn.execute(
-                    "SELECT id FROM products WHERE normalized_name = ?", (norm,)
+                    "SELECT id, source FROM products WHERE normalized_name = ?", (norm,)
                 ).fetchone()
                 if existing is None:
                     conn.execute(
@@ -371,6 +384,29 @@ class DatabaseManager:
                             item.get("source", "seed"),
                             item.get("notes", ""),
                             now,
+                        ),
+                    )
+                    inserted += 1
+                elif existing["source"] == "heuristic":
+                    conn.execute(
+                        """
+                        UPDATE products
+                        SET name = ?, category = ?, unit = ?, standard_size = ?,
+                            caffeine_per_100 = ?, caffeine_per_standard_unit = ?,
+                            source = ?, notes = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            item["name"],
+                            item.get("category", "Getränk"),
+                            item.get("unit", "ml"),
+                            float(item["standard_size"]),
+                            float(item["caffeine_per_100"]),
+                            float(item["caffeine_per_standard_unit"]),
+                            item.get("source", "seed"),
+                            item.get("notes", ""),
+                            now,
+                            existing["id"],
                         ),
                     )
                     inserted += 1

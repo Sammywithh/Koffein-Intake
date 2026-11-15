@@ -63,6 +63,86 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "notes": "Hochdosierter Fitness-Energy-Drink (500 ml)",
     },
     {
+        "name": "Booster Energy",
+        "category": "Energy Drink",
+        "unit": "ml",
+        "standard_size": 330.0,
+        "caffeine_per_100": 32.0,
+        "caffeine_per_standard_unit": 105.6,
+        "source": "seed",
+        "notes": "330 ml Dose (32 mg/100 ml)",
+    },
+    {
+        "name": "Booster Energy Drink",
+        "category": "Energy Drink",
+        "unit": "ml",
+        "standard_size": 500.0,
+        "caffeine_per_100": 32.0,
+        "caffeine_per_standard_unit": 160.0,
+        "source": "seed",
+        "notes": "500 ml Dose (32 mg/100 ml)",
+    },
+    {
+        "name": "Effect Energy",
+        "category": "Energy Drink",
+        "unit": "ml",
+        "standard_size": 500.0,
+        "caffeine_per_100": 32.0,
+        "caffeine_per_standard_unit": 160.0,
+        "source": "seed",
+        "notes": "500 ml Dose (32 mg/100 ml)",
+    },
+    {
+        "name": "28 Black",
+        "category": "Energy Drink",
+        "unit": "ml",
+        "standard_size": 250.0,
+        "caffeine_per_100": 32.0,
+        "caffeine_per_standard_unit": 80.0,
+        "source": "seed",
+        "notes": "250 ml Dose (32 mg/100 ml)",
+    },
+    {
+        "name": "Kong Strong",
+        "category": "Energy Drink",
+        "unit": "ml",
+        "standard_size": 250.0,
+        "caffeine_per_100": 32.0,
+        "caffeine_per_standard_unit": 80.0,
+        "source": "seed",
+        "notes": "250 ml Dose (32 mg/100 ml)",
+    },
+    {
+        "name": "Flying Power",
+        "category": "Energy Drink",
+        "unit": "ml",
+        "standard_size": 500.0,
+        "caffeine_per_100": 32.0,
+        "caffeine_per_standard_unit": 160.0,
+        "source": "seed",
+        "notes": "500 ml Dose (32 mg/100 ml)",
+    },
+    {
+        "name": "Gönrgy",
+        "category": "Energy Drink",
+        "unit": "ml",
+        "standard_size": 500.0,
+        "caffeine_per_100": 32.0,
+        "caffeine_per_standard_unit": 160.0,
+        "source": "seed",
+        "notes": "500 ml Dose (32 mg/100 ml)",
+    },
+    {
+        "name": "Holy Energy",
+        "category": "Energy Drink",
+        "unit": "ml",
+        "standard_size": 500.0,
+        "caffeine_per_100": 32.0,
+        "caffeine_per_standard_unit": 160.0,
+        "source": "seed",
+        "notes": "500 ml zubereitet (32 mg/100 ml)",
+    },
+    {
         "name": "Club-Mate",
         "category": "Mate",
         "unit": "ml",
@@ -81,6 +161,16 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "caffeine_per_standard_unit": 100.0,
         "source": "seed",
         "notes": "0,5 l Flasche",
+    },
+    {
+        "name": "Mate Tee",
+        "category": "Mate",
+        "unit": "ml",
+        "standard_size": 500.0,
+        "caffeine_per_100": 25.0,
+        "caffeine_per_standard_unit": 125.0,
+        "source": "seed",
+        "notes": "500 ml Zubereitung / Flasche (25 mg/100 ml)",
     },
     {
         "name": "Filterkaffee",
@@ -273,6 +363,26 @@ SEED_PRODUCTS: list[dict[str, Any]] = [
         "notes": "0,5 l Flasche/Dose",
     },
     {
+        "name": "Spezi",
+        "category": "Softdrink",
+        "unit": "ml",
+        "standard_size": 500.0,
+        "caffeine_per_100": 25.0,
+        "caffeine_per_standard_unit": 125.0,
+        "source": "seed",
+        "notes": "0,5 l Flasche/Dose (25 mg/100 ml)",
+    },
+    {
+        "name": "Afri Cola",
+        "category": "Softdrink",
+        "unit": "ml",
+        "standard_size": 330.0,
+        "caffeine_per_100": 25.0,
+        "caffeine_per_standard_unit": 82.5,
+        "source": "seed",
+        "notes": "Erhöhter Koffeingehalt (25 mg/100 ml)",
+    },
+    {
         "name": "Schwarzer Tee",
         "category": "Tee",
         "unit": "ml",
@@ -435,8 +545,9 @@ def _heuristic_product_estimate(query: str) -> dict[str, Any]:
             default_per_piece=200.0,
         )
 
-    # 3. Pre-Workout / Booster Pulver
-    if any(kw in lower for kw in ("booster", "pre-workout", "preworkout", "pulver", "powder")):
+    # 3. Pre-Workout / Booster Pulver (nur bei explizitem Pulver-/Pre-Workout-Bezug)
+    powder_kw = ("pre-workout", "preworkout", "pulver", "powder", "scoop")
+    if any(kw in lower for kw in powder_kw) or ("booster" in lower and parsed_unit == "g"):
         return _finalize(
             "Supplement",
             "g",
@@ -460,6 +571,9 @@ def _heuristic_product_estimate(query: str) -> dict[str, Any]:
         kw in lower
         for kw in (
             "energy",
+            "drink",
+            "dose",
+            "can",
             "monster",
             "red bull",
             "rockstar",
@@ -468,12 +582,21 @@ def _heuristic_product_estimate(query: str) -> dict[str, Any]:
             "bang",
             "celsius",
             "booster",
+            "28 black",
             "kong strong",
             "flying power",
+            "gönrgy",
+            "goenrgy",
+            "holy",
             "relentless",
         )
     ):
-        size = 250.0 if ("red bull" in lower or "kong strong" in lower) else 500.0
+        if "red bull" in lower or "kong strong" in lower or "28 black" in lower:
+            size = 250.0
+        elif "booster" in lower and "500" not in lower:
+            size = 330.0
+        else:
+            size = 500.0
         per_100 = 40.0 if "reign" in lower or "bang" in lower else 32.0
         return _finalize(
             "Energy Drink",
@@ -622,14 +745,66 @@ class ProductLookupService:
                 return cand
         return None
 
+    @staticmethod
+    def _extract_caffeine_per_100_from_off(prod: dict[str, Any]) -> float | None:
+        """Extrahiert Koffein (mg/100 ml oder mg/100 g) aus OpenFoodFacts-Feldern."""
+        nutriments = prod.get("nutriments") or {}
+        caff_raw = nutriments.get("caffeine_100g")
+        if caff_raw is not None:
+            try:
+                caff_val = float(caff_raw)
+                if caff_val > 0:
+                    caff_unit = str(nutriments.get("caffeine_unit") or "").strip().lower()
+                    # OpenFoodFacts speichert teils in Gramm (< 1, z. B. 0.032) oder mg (z. B. 32)
+                    if caff_unit == "g" or (caff_unit == "" and caff_val < 1.0):
+                        return round(caff_val * 1000.0, 2)
+                    return round(caff_val, 2)
+            except (TypeError, ValueError):
+                pass
+
+        text_blob = " ".join(
+            str(prod.get(k) or "")
+            for k in (
+                "product_name",
+                "generic_name_de",
+                "generic_name",
+                "ingredients_text_de",
+                "ingredients_text",
+            )
+        )
+        m_mg = re.search(
+            r"(\d+(?:[.,]\d+)?)\s*mg\s*(?:/|pro|je|per)\s*100\s*(?:ml|g)\b",
+            text_blob,
+            flags=re.IGNORECASE,
+        )
+        if m_mg:
+            return round(float(m_mg.group(1).replace(",", ".")), 2)
+
+        m_pct = re.search(
+            r"(\d+(?:[.,]\d+)?)\s*%\s*(?:koffein|caffeine)\b|\b(?:koffein|caffeine)\b[^0-9%]{0,20}(\d+(?:[.,]\d+)?)\s*%",
+            text_blob,
+            flags=re.IGNORECASE,
+        )
+        if m_pct:
+            raw_pct = m_pct.group(1) or m_pct.group(2)
+            pct = float(raw_pct.replace(",", "."))
+            if 0 < pct < 5.0:
+                return round(pct * 1000.0, 2)
+
+        categories_tags = prod.get("categories_tags") or []
+        if any(str(tag).strip().lower() == "en:energy-drinks" for tag in categories_tags):
+            return 32.0
+
+        return None
+
     def _lookup_openfoodfacts(self, query: str) -> dict[str, Any] | None:
-        url = "https://world.openfoodfacts.org/cgi/search.pl"
+        url = "https://de.openfoodfacts.org/cgi/search.pl"
         params = {
             "search_terms": query,
             "search_simple": 1,
             "action": "process",
             "json": 1,
-            "page_size": 5,
+            "page_size": 20,
         }
         try:
             if self._http_client is not None:
@@ -654,25 +829,14 @@ class ProductLookupService:
             if q_tokens and not (q_tokens & p_tokens):
                 continue
 
-            nutriments = prod.get("nutriments") or {}
-            caff_raw = nutriments.get("caffeine_100g")
-            if caff_raw is None:
+            caff_mg_per_100 = self._extract_caffeine_per_100_from_off(prod)
+            if caff_mg_per_100 is None:
                 continue
-
-            try:
-                caff_val = float(caff_raw)
-            except (TypeError, ValueError):
-                continue
-
-            caff_unit = str(nutriments.get("caffeine_unit") or "").strip().lower()
-            # OpenFoodFacts speichert teils in Gramm (< 1, z. B. 0.032) oder mg (z. B. 32)
-            if caff_unit == "g" or (caff_unit == "" and 0 < caff_val < 1.0):
-                caff_mg_per_100 = round(caff_val * 1000.0, 2)
-            else:
-                caff_mg_per_100 = round(caff_val, 2)
 
             qty_str = str(prod.get("quantity") or prod.get("serving_size") or "")
             qty_val, qty_unit = _extract_quantity_from_text(qty_str)
+            if qty_val is None:
+                qty_val, qty_unit = _extract_quantity_from_text(pname)
             unit = qty_unit or "ml"
             standard_size = qty_val or 250.0
             caff_per_std = round((caff_mg_per_100 * standard_size) / 100.0, 2)
@@ -750,6 +914,7 @@ class ProductLookupService:
         query: str,
         save_to_cache: bool = True,
         allow_online: bool | None = None,
+        force_refresh: bool = False,
     ) -> dict[str, Any]:
         """Recherchiert ein Produkt über Cache -> OpenFoodFacts -> LLM -> Heuristik."""
         clean_query = re.sub(r"\s+", " ", query.strip())
@@ -758,7 +923,8 @@ class ProductLookupService:
 
         cached = self._find_best_cache_match(clean_query)
         if cached is not None:
-            return {**cached, "cache_hit": True}
+            if not force_refresh or cached.get("source") == "seed":
+                return {**cached, "cache_hit": True}
 
         online_enabled = (
             bool(self.config.get("enable_online_lookup", True))

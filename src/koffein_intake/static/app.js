@@ -369,7 +369,7 @@
     try {
       const result = await apiFetch("/api/products/research", {
         method: "POST",
-        body: JSON.stringify({ query, save_to_cache: true }),
+        body: JSON.stringify({ query, save_to_cache: true, force_refresh: true }),
       });
       applyProductToForm(result);
       await loadProducts();
