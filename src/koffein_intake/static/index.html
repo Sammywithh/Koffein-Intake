@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Koffein-Intake — Pharmakokinetik &amp; Optimierung</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-brand">
+      <div class="brand-mark" aria-hidden="true">C₈</div>
+      <div>
+        <h1>Koffein-Intake</h1>
+        <p class="subtitle">Pharmakokinetik-Monitor &amp; Bateman-Optimierer</p>
+      </div>
+    </div>
+
+    <div class="header-controls">
+      <div class="profile-bar">
+        <label for="profile-select" class="visually-hidden">Aktives Profil</label>
+        <select id="profile-select" name="profile_id"></select>
+        <button type="button" id="btn-guest-mode" class="btn btn-secondary">
+          Gastmodus
+        </button>
+        <button type="button" id="btn-edit-profile" class="btn btn-secondary">
+          Profil / Physiologie
+        </button>
+        <button type="button" id="btn-new-profile" class="btn btn-outline">
+          + Neues Profil
+        </button>
+      </div>
+      <div id="guest-actions" class="guest-actions" hidden>
+        <span class="badge badge-warn">Temporär (nicht gespeichert)</span>
+        <button type="button" id="btn-save-guest" class="btn btn-small btn-primary">
+          Als Profil speichern
+        </button>
+        <button type="button" id="btn-reset-guest" class="btn btn-small btn-outline">
+          Gast zurücksetzen
+        </button>
+      </div>
+      <div id="platform-badge" class="platform-badge" aria-live="polite">
+        Initialisiere...
+      </div>
+    </div>
+  </header>
+
+  <main class="dashboard">
+    <!-- KPI-Übersicht -->
+    <section class="kpi-grid" aria-label="Aktuelle Kennzahlen">
+      <article class="kpi-card">
+        <h2>Aktives Koffein</h2>
+        <p class="kpi-value" id="kpi-current-mg">0,0 mg</p>
+        <p class="kpi-sub" id="kpi-current-plasma">Plasmakonzentration: 0,000 mg/l</p>
+      </article>
+      <article class="kpi-card">
+        <h2>Bisheriger Tages-Peak</h2>
+        <p class="kpi-value" id="kpi-peak-mg">0,0 mg</p>
+        <p class="kpi-sub" id="kpi-peak-sub">Noch kein Peak</p>
+      </article>
+      <article class="kpi-card">
+        <h2>Prognose zur Schlafenszeit</h2>
+        <p class="kpi-value" id="kpi-sleep-mg">0,0 mg</p>
+        <p class="kpi-sub" id="kpi-sleep-sub">Zielwert: ≤ 40 mg</p>
+      </article>
+      <article class="kpi-card">
+        <h2>Physiologie &amp; Kinetik</h2>
+        <p class="kpi-value" id="kpi-half-life">4,50 h</p>
+        <p class="kpi-sub" id="kpi-vd">Verteilungsvolumen V_d: 45,0 l</p>
+      </article>
+    </section>
+
+    <!-- Hauptbereich: Graph + Erfassung/Optimierer -->
+    <div class="workspace-grid">
+      <!-- Linke Spalte: Graph + Protokoll -->
+      <div class="column-main">
+        <section class="card chart-card" aria-labelledby="chart-heading">
+          <div class="card-header">
+            <div>
+              <h2 id="chart-heading">Koffeinverlauf (Bateman-Funktion)</h2>
+              <p class="muted" id="chart-subtitle">
+                Aktive Menge (mg) &amp; geschätzte Plasmakonzentration (mg/l)
+              </p>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item">
+                <span class="swatch swatch-primary" aria-hidden="true"></span> Aktiv (mg / mg/l)
+              </span>
+              <span class="legend-item">
+                <span class="swatch swatch-preview" aria-hidden="true"></span> Optimierer-Vorschau
+              </span>
+              <span class="legend-item">
+                <span class="swatch swatch-peak" aria-hidden="true"></span> Tages-Peak
+              </span>
+              <span class="legend-item">
+                <span class="swatch swatch-sleep" aria-hidden="true"></span> Schlaf-Zielwert
+              </span>
+            </div>
+          </div>
+
+          <div class="chart-wrapper">
+            <canvas id="pk-canvas" width="900" height="360" aria-label="Pharmakokinetik-Graph für Koffeinabbau und Plasmakonzentration"></canvas>
+            <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+          </div>
+          <p class="chart-hint muted" id="chart-readout">
+            Bewege den Mauszeiger über den Graphen für exakte Werte pro Zeitpunkt.
+          </p>
+        </section>
+
+        <!-- Tagesprotokoll -->
+        <section class="card" aria-labelledby="intakes-heading">
+          <div class="card-header">
+            <h2 id="intakes-heading">Erfasste Einnahmen</h2>
+            <span class="muted" id="intakes-count">0 Einträge</span>
+          </div>
+          <div class="table-scroll">
+            <table class="intake-table">
+              <caption class="visually-hidden">Liste aller erfassten Koffeindosen</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Produkt</th>
+                  <th scope="col">Menge (Anteil)</th>
+                  <th scope="col">Koffein</th>
+                  <th scope="col">Startzeit</th>
+                  <th scope="col">Dauer</th>
+                  <th scope="col">Aktion</th>
+                </tr>
+              </thead>
+              <tbody id="intakes-tbody">
+                <tr>
+                  <td colspan="6" class="empty-cell">Noch keine Einnahmen erfasst.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- Rechte Spalte: Produkterfassung, Mengenerfassung & Optimierer -->
+      <div class="column-side">
+        <section class="card" aria-labelledby="intake-form-heading">
+          <h2 id="intake-form-heading">1. Produkt &amp; Menge erfassen</h2>
+
+          <search>
+            <div class="field">
+              <label for="product-query">Produktname (Freitext oder Cache-Auswahl)</label>
+              <div class="input-row">
+                <input
+                  type="search"
+                  id="product-query"
+                  name="product_query"
+                  list="product-datalist"
+                  placeholder="z. B. Monster Energy, Kaffeeweißer, Koffeintablette"
+                  autocomplete="off"
+                >
+                <button type="button" id="btn-research" class="btn btn-primary">
+                  Auto-Recherche
+                </button>
+              </div>
+              <datalist id="product-datalist"></datalist>
+            </div>
+          </search>
+
+          <div class="product-meta" id="product-meta-bar">
+            <span id="product-source-badge" class="badge badge-info">Bereit</span>
+            <span id="product-notes" class="muted">Produkt eingeben und suchen oder manuell anpassen.</span>
+          </div>
+
+          <form id="intake-form">
+            <fieldset class="fieldset-box">
+              <legend>Produkt-Standarddaten (im Cache speicherbar)</legend>
+              <div class="grid-3">
+                <div class="field">
+                  <label for="prod-unit">Einheit</label>
+                  <select id="prod-unit" name="unit">
+                    <option value="ml">ml</option>
+                    <option value="g">g</option>
+                    <option value="piece">Stück</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="prod-std-size">Standardgröße</label>
+                  <input type="number" id="prod-std-size" name="standard_size" min="0.1" step="any" value="500" required>
+                </div>
+                <div class="field">
+                  <label for="prod-caff-100" id="lbl-caff-100">mg / 100 ml</label>
+                  <input type="number" id="prod-caff-100" name="caffeine_per_100" min="0" step="any" value="32" required>
+                </div>
+              </div>
+              <div class="grid-2 align-end">
+                <div class="field">
+                  <label for="prod-caff-std" id="lbl-caff-std">mg / Packung</label>
+                  <input type="number" id="prod-caff-std" name="caffeine_per_standard_unit" min="0" step="any" value="160" required>
+                </div>
+                <button type="button" id="btn-save-product" class="btn btn-outline">
+                  Korrektur im Cache speichern
+                </button>
+              </div>
+            </fieldset>
+
+            <fieldset class="fieldset-box">
+              <legend>Getrennte Konsummenge &amp; Zeitfenster</legend>
+              <div class="field">
+                <span class="field-label">Schnellwahl Anteil der Standardgröße</span>
+                <div class="pct-group" role="group" aria-label="Prozentanteil der Standardgröße">
+                  <button type="button" class="btn-pct" data-pct="25" aria-pressed="false">25 %</button>
+                  <button type="button" class="btn-pct" data-pct="50" aria-pressed="false">50 %</button>
+                  <button type="button" class="btn-pct" data-pct="75" aria-pressed="false">75 %</button>
+                  <button type="button" class="btn-pct active" data-pct="100" aria-pressed="true">100 %</button>
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="field">
+                  <label for="consumed-amount" id="lbl-consumed-amount">Tatsächliche Menge (ml)</label>
+                  <input type="number" id="consumed-amount" name="consumed_amount" min="0.01" step="any" value="500" required>
+                </div>
+                <div class="field">
+                  <label for="consumed-caffeine">Resultierende Dosis (mg)</label>
+                  <input type="number" id="consumed-caffeine" name="caffeine_mg" min="0" step="any" value="160" readonly>
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="field">
+                  <label for="start-time">Startzeit der Einnahme</label>
+                  <div class="input-row">
+                    <input type="datetime-local" id="start-time" name="start_time_iso" required>
+                    <button type="button" id="btn-set-now" class="btn btn-small btn-outline">Jetzt</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="duration-minutes">Konsumdauer (Min.)</label>
+                  <input type="number" id="duration-minutes" name="duration_minutes" min="0" max="600" step="1" value="15" required>
+                </div>
+              </div>
+
+              <div class="duration-presets" role="group" aria-label="Vorlagen für Konsumdauer">
+                <button type="button" class="btn-chip" data-dur="0">0 Min. (Tablette/Shot)</button>
+                <button type="button" class="btn-chip" data-dur="15">15 Min.</button>
+                <button type="button" class="btn-chip" data-dur="30">30 Min. (Dose)</button>
+                <button type="button" class="btn-chip" data-dur="60">60 Min.</button>
+              </div>
+            </fieldset>
+
+            <button type="submit" id="btn-add-intake" class="btn btn-primary btn-block">
+              Einnahme protokollieren
+            </button>
+          </form>
+        </section>
+
+        <!-- Optimierungs-Rechner -->
+        <section class="card" aria-labelledby="optimizer-heading">
+          <h2 id="optimizer-heading">2. Optimierungs-Rechner</h2>
+          <p class="muted">
+            Berechnet den frühestmöglichen Startzeitpunkt für die oben gewählte Dosis
+            (<strong id="opt-dose-preview">160 mg</strong>, <strong id="opt-dur-preview">15 Min.</strong>).
+          </p>
+
+          <div class="grid-2">
+            <div class="field">
+              <label for="opt-sleep-time">Schlafenszeit</label>
+              <input type="time" id="opt-sleep-time" value="23:00">
+            </div>
+            <div class="field">
+              <label for="opt-sleep-target">Schlaf-Zielwert (mg)</label>
+              <input type="number" id="opt-sleep-target" min="0" max="500" step="1" value="40">
+            </div>
+          </div>
+
+          <button type="button" id="btn-run-optimizer" class="btn btn-primary btn-block">
+            Optimalen Trinkzeitpunkt berechnen
+          </button>
+
+          <div id="optimizer-results" class="optimizer-results" hidden>
+            <article class="opt-box" id="opt-peak-box">
+              <h3>(a) Knapp unter Tages-Peak bleiben</h3>
+              <p id="opt-peak-msg"></p>
+            </article>
+            <article class="opt-box" id="opt-sleep-box">
+              <h3>(b) Bis Schlafenszeit unter Zielwert</h3>
+              <p id="opt-sleep-msg"></p>
+            </article>
+            <article class="opt-box opt-combined" id="opt-combined-box">
+              <h3>Kombinierte Empfehlung</h3>
+              <p id="opt-combined-msg"></p>
+              <button type="button" id="btn-apply-recommended" class="btn btn-small btn-secondary" hidden>
+                Empfohlene Startzeit übernehmen
+              </button>
+            </article>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <span>Koffein-Intake · Plattformunabhängige Pharmakokinetik-Engine (Bateman-Kinetik)</span>
+    <span id="footer-db-path" class="muted"></span>
+  </footer>
+
+  <!-- Native Modal Dialog für Profil & Physiologie -->
+  <dialog id="profile-dialog" closedby="any" aria-labelledby="profile-dialog-title">
+    <form id="profile-form" class="dialog-form">
+      <div class="dialog-header">
+        <h2 id="profile-dialog-title">Profil &amp; physiologische Faktoren</h2>
+        <button type="button" id="btn-close-dialog" class="btn btn-small btn-outline" aria-label="Dialog schließen">
+          Schließen
+        </button>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="prof-name">Profilname</label>
+          <input type="text" id="prof-name" name="name" required maxlength="100">
+        </div>
+        <div class="field">
+          <label for="prof-gender">Geschlecht</label>
+          <select id="prof-gender" name="gender">
+            <option value="d">Divers / Standard (V_d ≈ 0,60 l/kg)</option>
+            <option value="m">Männlich (V_d ≈ 0,65 l/kg)</option>
+            <option value="w">Weiblich (V_d ≈ 0,55 l/kg)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="field">
+          <label for="prof-weight">Gewicht (kg)</label>
+          <input type="number" id="prof-weight" name="weight_kg" min="25" max="300" step="0.5" required>
+        </div>
+        <div class="field">
+          <label for="prof-height">Größe (cm)</label>
+          <input type="number" id="prof-height" name="height_cm" min="100" max="250" step="1" required>
+        </div>
+        <div class="field">
+          <label for="prof-age">Alter (Jahre)</label>
+          <input type="number" id="prof-age" name="age" min="10" max="120" step="1" required>
+        </div>
+      </div>
+
+      <fieldset class="fieldset-box">
+        <legend>Halbwertszeit &amp; Stoffwechsel-Modifikatoren</legend>
+        <div class="grid-3">
+          <div class="field">
+            <label for="prof-base-hl">Basis-Halbwertszeit (h)</label>
+            <input type="number" id="prof-base-hl" name="base_half_life_h" min="1" max="16" step="0.1" value="4.5" required>
+          </div>
+          <div class="field">
+            <label for="prof-habituation">Gewöhnung</label>
+            <select id="prof-habituation" name="habituation">
+              <option value="low">Niedrig (× 1,00)</option>
+              <option value="medium">Mittel (× 0,95)</option>
+              <option value="high">Hoch (× 0,90)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="prof-custom-hl">Manuelle t₁/₂ (h, optional)</label>
+            <input type="number" id="prof-custom-hl" name="custom_half_life_h" min="1" max="16" step="0.1" placeholder="Auto">
+          </div>
+        </div>
+
+        <div class="checkbox-row">
+          <label class="check-label">
+            <input type="checkbox" id="prof-smoker" name="is_smoker">
+            Raucherstatus (beschleunigter Abbau × 0,65)
+          </label>
+          <label class="check-label">
+            <input type="checkbox" id="prof-oc" name="oral_contraceptives">
+            Orale Kontrazeptiva (verlangsamter Abbau × 1,60)
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="grid-3">
+        <div class="field">
+          <label for="prof-ka">Resorption k_a (h⁻¹)</label>
+          <input type="number" id="prof-ka" name="absorption_ka_per_h" min="0.2" max="15" step="0.1" value="3.0" required>
+        </div>
+        <div class="field">
+          <label for="prof-sleep-time">Standard-Schlafenszeit</label>
+          <input type="time" id="prof-sleep-time" name="sleep_time" value="23:00" required>
+        </div>
+        <div class="field">
+          <label for="prof-sleep-threshold">Schlaf-Zielwert (mg)</label>
+          <input type="number" id="prof-sleep-threshold" name="sleep_threshold_mg" min="0" max="500" step="1" value="40" required>
+        </div>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" id="btn-delete-profile" class="btn btn-danger" hidden>
+          Profil löschen
+        </button>
+        <div class="dialog-actions-right">
+          <button type="button" id="btn-cancel-profile" class="btn btn-outline">Abbrechen</button>
+          <button type="submit" class="btn btn-primary">Speichern</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="status-toast" class="status-toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,118 @@
+"""Tests für SQLite-Datenbank, Nutzerprofile, Physiologie und Gastmodus."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from koffein_intake.database import (
+    GUEST_PROFILE_ID,
+    DatabaseManager,
+    GuestSessionStore,
+    compute_effective_half_life,
+    compute_volume_of_distribution_l,
+)
+
+
+def test_physiological_half_life_modifiers() -> None:
+    assert compute_effective_half_life(4.5) == 4.5
+    # Rauchen verkürzt Halbwertszeit deutlich (Faktor 0.65)
+    smoker_hl = compute_effective_half_life(4.5, is_smoker=True)
+    assert smoker_hl < 3.2
+    # Orale Kontrazeptiva verlängern Halbwertszeit (Faktor 1.60)
+    oc_hl = compute_effective_half_life(4.5, oral_contraceptives=True)
+    assert oc_hl > 7.0
+    # Manuelle Überschreibung hat Vorrang
+    custom_hl = compute_effective_half_life(4.5, is_smoker=True, custom_half_life_h=6.25)
+    assert custom_hl == 6.25
+
+
+def test_volume_of_distribution_scales_by_weight_and_gender() -> None:
+    vd_male = compute_volume_of_distribution_l("m", 80.0, 180.0, 30)
+    vd_female = compute_volume_of_distribution_l("w", 80.0, 180.0, 30)
+    vd_lighter = compute_volume_of_distribution_l("m", 60.0, 175.0, 30)
+    assert vd_male > vd_female
+    assert vd_male > vd_lighter
+
+
+def test_profile_crud_and_intake_persistence(tmp_path: Path) -> None:
+    db = DatabaseManager(tmp_path / "test.db", seed_default_profile=True)
+    profiles = db.list_profiles()
+    assert len(profiles) == 1
+
+    created = db.create_profile(
+        {
+            "name": "Alex",
+            "gender": "m",
+            "weight_kg": 82.0,
+            "height_cm": 182.0,
+            "age": 28,
+            "base_half_life_h": 4.5,
+            "is_smoker": False,
+        }
+    )
+    assert created["name"] == "Alex"
+    assert created["effective_half_life_h"] == 4.5
+    assert created["volume_of_distribution_l"] > 45.0
+
+    updated = db.update_profile(created["id"], {"is_smoker": True})
+    assert updated is not None
+    assert updated["is_smoker"] is True
+    assert updated["effective_half_life_h"] < 4.5
+
+    intake = db.add_intake(
+        created["id"],
+        {
+            "product_name": "Monster Energy",
+            "unit": "ml",
+            "standard_size": 500.0,
+            "consumed_amount": 250.0,
+            "consumed_percent": 50.0,
+            "caffeine_mg": 80.0,
+            "start_time_iso": "2026-11-14T10:00:00",
+            "duration_minutes": 30.0,
+        },
+    )
+    assert intake["caffeine_mg"] == 80.0
+    assert len(db.list_intakes(created["id"])) == 1
+
+    assert db.delete_intake(created["id"], intake["id"]) is True
+    assert len(db.list_intakes(created["id"])) == 0
+    assert db.delete_profile(created["id"]) is True
+
+
+def test_guest_mode_isolation_and_save_to_db(tmp_path: Path) -> None:
+    db = DatabaseManager(tmp_path / "guest_test.db", seed_default_profile=False)
+    guest = GuestSessionStore()
+
+    g_prof = guest.get_profile()
+    assert g_prof["id"] == GUEST_PROFILE_ID
+    assert g_prof["is_guest"] is True
+
+    guest.update_profile({"weight_kg": 90.0, "gender": "m"})
+    guest.add_intake(
+        {
+            "product_name": "Koffeintablette",
+            "unit": "piece",
+            "standard_size": 1.0,
+            "consumed_amount": 1.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 200.0,
+            "start_time_iso": "2026-11-14T09:00:00",
+            "duration_minutes": 0.0,
+        }
+    )
+
+    # Gastdaten bleiben ausschließlich im Speicher, SQLite ist noch leer
+    assert db.list_profiles() == []
+    assert len(guest.list_intakes()) == 1
+
+    # Optionales Überführen in SQLite-Profil
+    saved = guest.save_to_database(db, profile_name="Mein Profil")
+    assert saved["name"] == "Mein Profil"
+    assert saved["weight_kg"] == 90.0
+    assert len(db.list_intakes(saved["id"])) == 1
+
+    # Reset leert Gastmodus
+    guest.reset()
+    assert guest.list_intakes() == []
+    assert guest.get_profile()["weight_kg"] == 75.0

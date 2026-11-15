@@ -1,0 +1,244 @@
+"""End-to-End-Integrationstests für alle FastAPI-REST-Endpunkte."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+from koffein_intake.api import create_app
+
+
+@dataclass
+class _ASGIResponse:
+    status_code: int
+    headers: dict[str, str]
+    content: bytes
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8")
+
+    def json(self) -> Any:
+        return json.loads(self.content.decode("utf-8"))
+
+
+class ASGITestClient:
+    """Leichtgewichtiger synchroner In-Process-ASGI-Client ohne SocketPair-Portal."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_data: Any = None,
+    ) -> _ASGIResponse:
+        query_bytes = urlencode(params or {}, doseq=True).encode("ascii")
+        body_bytes = (
+            json.dumps(json_data, ensure_ascii=False).encode("utf-8")
+            if json_data is not None
+            else b""
+        )
+
+        headers: list[tuple[bytes, bytes]] = [(b"host", b"testserver")]
+        if json_data is not None:
+            headers.append((b"content-type", b"application/json"))
+            headers.append((b"content-length", str(len(body_bytes)).encode("ascii")))
+
+        scope: dict[str, Any] = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": method.upper(),
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode("ascii"),
+            "query_string": query_bytes,
+            "root_path": "",
+            "headers": headers,
+            "client": ("127.0.0.1", 50000),
+            "server": ("testserver", 80),
+        }
+
+        sent_request = False
+        status_code = 500
+        resp_headers: dict[str, str] = {}
+        chunks: list[bytes] = []
+
+        async def receive() -> dict[str, Any]:
+            nonlocal sent_request
+            if not sent_request:
+                sent_request = True
+                return {"type": "http.request", "body": body_bytes, "more_body": False}
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict[str, Any]) -> None:
+            nonlocal status_code, resp_headers
+            if message["type"] == "http.response.start":
+                status_code = int(message["status"])
+                resp_headers = {
+                    k.decode("latin-1").lower(): v.decode("latin-1")
+                    for k, v in message.get("headers", [])
+                }
+            elif message["type"] == "http.response.body":
+                chunks.append(message.get("body", b""))
+
+        coro = self.app(scope, receive, send)
+        try:
+            while True:
+                coro.send(None)
+        except StopIteration:
+            pass
+        return _ASGIResponse(
+            status_code=status_code,
+            headers=resp_headers,
+            content=b"".join(chunks),
+        )
+
+    def get(self, path: str, *, params: dict[str, Any] | None = None) -> _ASGIResponse:
+        return self.request("GET", path, params=params)
+
+    def post(
+        self,
+        path: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+    ) -> _ASGIResponse:
+        return self.request("POST", path, params=params, json_data=json)
+
+    def put(
+        self,
+        path: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+    ) -> _ASGIResponse:
+        return self.request("PUT", path, params=params, json_data=json)
+
+    def delete(self, path: str, *, params: dict[str, Any] | None = None) -> _ASGIResponse:
+        return self.request("DELETE", path, params=params)
+
+
+def test_full_api_workflow(tmp_path: Path) -> None:
+    app = create_app(custom_dir=tmp_path / "appdata")
+    client = ASGITestClient(app)
+
+    # 1. UI & Status
+    root_resp = client.get("/")
+    assert root_resp.status_code == 200
+    assert "Koffein-Intake" in root_resp.text
+
+    status_resp = client.get("/api/status")
+    assert status_resp.status_code == 200
+    status_data = status_resp.json()
+    assert status_data["storage_mode"] == "custom"
+    assert Path(status_data["db_path"]).exists()
+
+    # 2. Profile & Gastmodus
+    prof_resp = client.get("/api/profiles").json()
+    assert len(prof_resp["profiles"]) >= 1
+    assert prof_resp["guest"]["id"] == -1
+
+    new_prof = client.post(
+        "/api/profiles",
+        json={
+            "name": "Kathi",
+            "gender": "w",
+            "weight_kg": 62.0,
+            "height_cm": 168.0,
+            "age": 27,
+            "base_half_life_h": 4.5,
+            "is_smoker": False,
+            "oral_contraceptives": True,
+            "habituation": "low",
+            "sleep_time": "22:30",
+            "sleep_threshold_mg": 40.0,
+        },
+    ).json()
+    pid = new_prof["id"]
+    assert new_prof["effective_half_life_h"] > 6.0
+
+    # Gastmodus updaten & zurücksetzen
+    guest_upd = client.put("/api/profiles/-1", json={"weight_kg": 85.0}).json()
+    assert guest_upd["weight_kg"] == 85.0
+    guest_rst = client.post("/api/guest/reset").json()
+    assert guest_rst["guest"]["weight_kg"] == 75.0
+
+    # 3. Produkt-Recherche & manuelle Korrektur
+    res_monster = client.post(
+        "/api/products/research",
+        json={"query": "Monster Energy", "allow_online": False},
+    ).json()
+    assert res_monster["caffeine_per_standard_unit"] == 160.0
+
+    res_creamer = client.post(
+        "/api/products/research",
+        json={"query": "Kaffeeweißer", "allow_online": False},
+    ).json()
+    assert res_creamer["caffeine_per_standard_unit"] == 0.0
+
+    manual_prod = client.post(
+        "/api/products",
+        json={
+            "name": "Mein Spezialkaffee",
+            "category": "Kaffee",
+            "unit": "ml",
+            "standard_size": 300.0,
+            "caffeine_per_100": 45.0,
+        },
+    ).json()
+    assert manual_prod["caffeine_per_standard_unit"] == 135.0
+
+    # 4. Einnahme erfassen (50% einer 500ml Monster Energy Dose über 30 Min)
+    intake_resp = client.post(
+        "/api/intakes",
+        json={
+            "profile_id": pid,
+            "product_id": res_monster["id"],
+            "product_name": res_monster["name"],
+            "unit": "ml",
+            "standard_size": 500.0,
+            "consumed_amount": 250.0,
+            "consumed_percent": 50.0,
+            "caffeine_mg": 80.0,
+            "start_time_iso": "2026-11-14T09:00:00",
+            "duration_minutes": 30.0,
+        },
+    )
+    assert intake_resp.status_code == 200
+    intake_id = intake_resp.json()["id"]
+
+    # 5. PK-Kurve & Optimierung abrufen
+    curve = client.get(
+        "/api/pharmacokinetics/curve",
+        params={"profile_id": pid, "reference_time_iso": "2026-11-14T11:00:00"},
+    ).json()
+    assert len(curve["timestamps"]) > 50
+    assert curve["summary"]["daily_peak_mg"] > 60.0
+    assert curve["summary"]["daily_peak_plasma_mg_l"] > 1.0
+
+    opt = client.post(
+        "/api/pharmacokinetics/optimize",
+        json={
+            "profile_id": pid,
+            "candidate_dose_mg": 63.0,
+            "candidate_duration_minutes": 5.0,
+            "reference_time_iso": "2026-11-14T11:00:00",
+            "bedtime_iso": "2026-11-14T22:30:00",
+            "sleep_target_mg": 40.0,
+        },
+    ).json()
+    assert "peak_optimization" in opt
+    assert "sleep_optimization" in opt
+    assert opt["preview_curve"]["has_preview"] is True
+
+    # 6. Aufräumen
+    del_intake = client.delete(f"/api/intakes/{intake_id}", params={"profile_id": pid})
+    assert del_intake.status_code == 200
