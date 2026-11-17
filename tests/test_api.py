@@ -242,3 +242,26 @@ def test_full_api_workflow(tmp_path: Path) -> None:
     # 6. Aufräumen
     del_intake = client.delete(f"/api/intakes/{intake_id}", params={"profile_id": pid})
     assert del_intake.status_code == 200
+
+
+def test_ui_serves_help_toggletips_and_modern_styles(tmp_path: Path) -> None:
+    app = create_app(custom_dir=tmp_path / "ui_test")
+    client = ASGITestClient(app)
+
+    root_resp = client.get("/")
+    assert root_resp.status_code == 200
+    html = root_resp.text
+    assert '<meta name="text-scale" content="scale">' in html
+    assert 'popover="hint"' in html
+    assert 'interestfor="help-prof-ka"' in html
+    assert 'popovertarget="help-prof-ka"' in html
+    assert 'id="guest-save-dialog"' in html
+
+    static_dir = Path(app.state.paths.data_dir)
+    assert static_dir.exists()
+    css_text = (Path(__file__).resolve().parents[1] / "src" / "koffein_intake" / "static" / "styles.css").read_text(encoding="utf-8")
+    js_text = (Path(__file__).resolve().parents[1] / "src" / "koffein_intake" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "light-dark(" in css_text
+    assert "position-area: block-start" in css_text
+    assert "initHelpPopovers" in js_text
+

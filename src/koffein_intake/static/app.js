@@ -103,6 +103,12 @@
     profSleepTime: document.getElementById("prof-sleep-time"),
     profSleepThreshold: document.getElementById("prof-sleep-threshold"),
 
+    guestSaveDialog: document.getElementById("guest-save-dialog"),
+    guestSaveForm: document.getElementById("guest-save-form"),
+    guestProfileName: document.getElementById("guest-profile-name"),
+    btnCloseGuestDialog: document.getElementById("btn-close-guest-dialog"),
+    btnCancelGuestDialog: document.getElementById("btn-cancel-guest-dialog"),
+
     statusToast: document.getElementById("status-toast"),
   };
 
@@ -271,12 +277,12 @@
     const unit = els.prodUnit.value;
     if (unit === "piece") {
       els.lblCaff100.textContent = "mg / Stück";
-      els.lblCaffStd.textContent = "mg / Standardmenge";
-      els.lblConsumedAmount.textContent = "Tatsächliche Menge (Stück)";
+      els.lblCaffStd.textContent = "mg / Packung";
+      els.lblConsumedAmount.textContent = "Menge (Stück)";
     } else {
       els.lblCaff100.textContent = `mg / 100 ${unit}`;
       els.lblCaffStd.textContent = "mg / Packung";
-      els.lblConsumedAmount.textContent = `Tatsächliche Menge (${unit})`;
+      els.lblConsumedAmount.textContent = `Menge (${unit})`;
     }
   }
 
@@ -289,17 +295,18 @@
     els.prodCaffStd.value = String(prod.caffeine_per_standard_unit ?? 0);
 
     const sourceNames = {
-      seed: "Lokale Basis-DB",
-      manual: "Manuell gespeichert",
-      openfoodfacts: "OpenFoodFacts API",
+      seed: "Basis-DB",
+      manual: "Manuell",
+      openfoodfacts: "OpenFoodFacts",
       llm: "LLM-Recherche",
-      heuristic: "Auto-Schätzung (Heuristik)",
+      heuristic: "Heuristik",
     };
     const src = prod.source || "manual";
     els.productSourceBadge.textContent = prod.cache_hit
-      ? `Cache (${sourceNames[src] || src})`
+      ? `Cache · ${sourceNames[src] || src}`
       : sourceNames[src] || src;
-    els.productSourceBadge.className = "badge " + (prod.caffeine_per_standard_unit === 0 ? "badge-ok" : "badge-info");
+    els.productSourceBadge.className =
+      "source-pill " + (prod.caffeine_per_standard_unit === 0 ? "source-pill-ok" : "source-pill-info");
     els.productNotes.textContent = prod.notes || "Werte können bei Bedarf direkt korrigiert werden.";
 
     updateProductUnitLabels();
@@ -378,7 +385,7 @@
       showToast(`Recherche fehlgeschlagen: ${err.message}`);
     } finally {
       els.btnResearch.disabled = false;
-      els.btnResearch.textContent = "Auto-Recherche";
+      els.btnResearch.textContent = "Suchen";
     }
   }
 
@@ -458,7 +465,7 @@
     if (!summary || !prof) return;
 
     els.kpiCurrentMg.textContent = `${summary.current_active_mg.toFixed(1)} mg`;
-    els.kpiCurrentPlasma.textContent = `Plasmakonzentration: ${summary.current_plasma_mg_l.toFixed(3)} mg/l`;
+    els.kpiCurrentPlasma.textContent = `Plasma: ${summary.current_plasma_mg_l.toFixed(3)} mg/l`;
 
     els.kpiPeakMg.textContent = `${summary.daily_peak_mg.toFixed(1)} mg`;
     if (summary.daily_peak_time_iso) {
@@ -593,17 +600,52 @@
   // Interactive HTML5 Canvas Pharmacokinetic Chart (mg & mg/l)
   // ------------------------------------------------------------------
   function getThemeColors() {
-    const cs = getComputedStyle(document.documentElement);
-    return {
-      text: cs.getPropertyValue("--text").trim() || "#151c24",
-      muted: cs.getPropertyValue("--muted").trim() || "#4b5563",
-      border: cs.getPropertyValue("--border-subtle").trim() || "#d1d5db",
-      primary: cs.getPropertyValue("--primary").trim() || "#0f5bd6",
-      preview: cs.getPropertyValue("--preview").trim() || "#7c3aed",
-      warn: cs.getPropertyValue("--warn").trim() || "#92400e",
-      ok: cs.getPropertyValue("--ok").trim() || "#166534",
-      surface: cs.getPropertyValue("--surface").trim() || "#ffffff",
+    const isDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches;
+    const fallbacks = isDark
+      ? {
+          text: "#ede8de",
+          muted: "#ada496",
+          border: "#332f28",
+          primary: "#e59648",
+          preview: "#53cbd9",
+          warn: "#f2ba57",
+          ok: "#5cd492",
+          surface: "#1d1b18",
+        }
+      : {
+          text: "#1b1916",
+          muted: "#575046",
+          border: "#d7d0c3",
+          primary: "#9a3b10",
+          preview: "#0e6773",
+          warn: "#8f4f06",
+          ok: "#165e38",
+          surface: "#fcfbf8",
+        };
+
+    const probe = document.createElement("span");
+    probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;";
+    (document.body || document.documentElement).appendChild(probe);
+
+    const resolveVar = (cssVar, fallback) => {
+      probe.style.color = "";
+      probe.style.color = `var(${cssVar})`;
+      const computed = getComputedStyle(probe).color;
+      return computed && !computed.includes("light-dark") ? computed : fallback;
     };
+
+    const resolved = {
+      text: resolveVar("--text", fallbacks.text),
+      muted: resolveVar("--muted", fallbacks.muted),
+      border: resolveVar("--border-subtle", fallbacks.border),
+      primary: resolveVar("--primary", fallbacks.primary),
+      preview: resolveVar("--preview", fallbacks.preview),
+      warn: resolveVar("--warn", fallbacks.warn),
+      ok: resolveVar("--ok", fallbacks.ok),
+      surface: resolveVar("--surface", fallbacks.surface),
+    };
+    probe.remove();
+    return resolved;
   }
 
   function drawChart(hoverIndex = null) {
@@ -613,7 +655,7 @@
 
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    const cssWidth = Math.max(320, rect.width || 800);
+    const cssWidth = Math.max(240, rect.width || 800);
     const cssHeight = Math.max(240, rect.height || 340);
 
     if (canvas.width !== Math.round(cssWidth * dpr) || canvas.height !== Math.round(cssHeight * dpr)) {
@@ -625,21 +667,26 @@
     ctx.clearRect(0, 0, cssWidth, cssHeight);
 
     const colors = getThemeColors();
-    const pad = { top: 24, right: 64, bottom: 38, left: 56 };
+    const isCompact = cssWidth < 500;
+    const pad = {
+      top: 26,
+      right: isCompact ? 46 : 68,
+      bottom: 38,
+      left: isCompact ? 38 : 56,
+    };
     const plotW = Math.max(80, cssWidth - pad.left - pad.right);
     const plotH = Math.max(80, cssHeight - pad.top - pad.bottom);
 
     const curve = state.curveData;
     if (!curve || !curve.timestamps || curve.timestamps.length === 0) {
       ctx.fillStyle = colors.muted;
-      ctx.font = "14px system-ui, sans-serif";
+      ctx.font = "13px system-ui, sans-serif";
       ctx.fillText("Keine Zeitreihe verfügbar.", pad.left, pad.top + 30);
       return;
     }
 
     const timestamps = curve.timestamps;
     const active = curve.active_mg;
-    const plasma = curve.plasma_mg_l;
     const hasPreview = Boolean(curve.has_preview && curve.preview_mg?.length === timestamps.length);
     const preview = hasPreview ? curve.preview_mg : [];
     const summary = curve.summary || {};
@@ -662,45 +709,72 @@
     const xForIndex = (idx) => pad.left + (idx / Math.max(1, n - 1)) * plotW;
     const yForMg = (mg) => pad.top + plotH - (Math.max(0, mg) / yMaxMg) * plotH;
 
-    // Grid & Axes
-    ctx.strokeStyle = colors.border;
-    ctx.lineWidth = 1;
-    ctx.font = "11px system-ui, sans-serif";
+    // Präzisions-Raster & Achsenbeschriftungen
+    ctx.font = '11px ui-monospace, "Cascadia Mono", system-ui, sans-serif';
+    if (isCompact) {
+      ctx.fillStyle = colors.muted;
+      ctx.textAlign = "right";
+      ctx.fillText("mg", pad.left - 6, pad.top - 10);
+      ctx.textAlign = "left";
+      ctx.fillText("mg/l", pad.left + plotW + 6, pad.top - 10);
+    }
 
     const yTicks = 5;
     for (let i = 0; i <= yTicks; i++) {
       const valMg = (yMaxMg * i) / yTicks;
-      const y = yForMg(valMg);
+      const y = Math.round(yForMg(valMg)) + 0.5;
+      ctx.save();
+      ctx.strokeStyle = colors.border;
+      ctx.lineWidth = 1;
+      if (i > 0) {
+        ctx.setLineDash([2, 4]);
+      }
       ctx.beginPath();
       ctx.moveTo(pad.left, y);
       ctx.lineTo(pad.left + plotW, y);
       ctx.stroke();
+      ctx.restore();
 
       ctx.fillStyle = colors.muted;
       ctx.textAlign = "right";
-      ctx.fillText(`${Math.round(valMg)} mg`, pad.left - 8, y + 4);
+      ctx.fillText(isCompact ? `${Math.round(valMg)}` : `${Math.round(valMg)} mg`, pad.left - 6, y + 3.5);
 
       ctx.textAlign = "left";
       const valPlasma = (yMaxPlasma * i) / yTicks;
-      ctx.fillText(`${valPlasma.toFixed(2)} mg/l`, pad.left + plotW + 6, y + 4);
+      ctx.fillText(
+        isCompact ? valPlasma.toFixed(1) : `${valPlasma.toFixed(2)} mg/l`,
+        pad.left + plotW + 6,
+        y + 3.5
+      );
     }
 
-    // X-Axis Time Labels
+    // X-Axis Time Labels (mit Kollisionsschutz für schmale Ansichten)
     const tsMs = timestamps.map((t) => new Date(t).getTime());
     const minMs = tsMs[0];
     const maxMs = tsMs[tsMs.length - 1];
     const spanHours = (maxMs - minMs) / 3600000;
-    const labelStep = Math.max(1, Math.floor(n / 7));
+    const minSpacingPx = spanHours > 28 ? 86 : 54;
+    const maxLabels = Math.max(2, Math.floor(plotW / minSpacingPx));
+    const labelStep = Math.max(1, Math.ceil(n / maxLabels));
 
     ctx.fillStyle = colors.muted;
     ctx.textAlign = "center";
+    let lastRightEdge = -Infinity;
     for (let i = 0; i < n; i += labelStep) {
       const x = xForIndex(i);
       const dt = new Date(tsMs[i]);
       const lbl = spanHours > 28
         ? dt.toLocaleString("de-DE", { day: "2-digit", hour: "2-digit", minute: "2-digit" })
         : dt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-      ctx.fillText(lbl, x, pad.top + plotH + 18);
+      const textW = ctx.measureText(lbl).width;
+      const leftEdge = x - textW / 2;
+      if (leftEdge < pad.left - 10 || x + textW / 2 > pad.left + plotW + 10) {
+        continue;
+      }
+      if (leftEdge > lastRightEdge + 10) {
+        ctx.fillText(lbl, x, pad.top + plotH + 18);
+        lastRightEdge = x + textW / 2;
+      }
     }
 
     // Horizontal reference: Sleep Target
@@ -754,7 +828,13 @@
       ctx.stroke();
       ctx.fillStyle = strokeColor;
       ctx.textAlign = "center";
-      ctx.fillText(label, x, pad.top - 7);
+      const labelText = isCompact && label === "Schlafenszeit" ? "Schlaf" : label;
+      const labelW = ctx.measureText(labelText).width;
+      const labelX = Math.max(
+        pad.left + labelW / 2 + 2,
+        Math.min(pad.left + plotW - labelW / 2 - 4, x)
+      );
+      ctx.fillText(labelText, labelX, pad.top - 8);
       ctx.restore();
     }
 
@@ -952,7 +1032,7 @@
         });
         await loadProfiles(state.activeProfileId);
       }
-      els.profileDialog.close();
+      await closeTopLayer(els.profileDialog);
       await refreshProfileData();
       showToast(`Profil gespeichert (t₁/₂ = ${saved.effective_half_life_h} h, V_d = ${saved.volume_of_distribution_l} l).`);
     } catch (err) {
@@ -961,23 +1041,342 @@
   }
 
   // ------------------------------------------------------------------
-  // Progressive Enhancement: Dialog Light-Dismiss Fallback & ARIA sync
+  // Top-Layer Animations, Dialog Light-Dismiss & Toggletip Help System
   // ------------------------------------------------------------------
-  function installUiEnhancements() {
-    if (!("closedBy" in HTMLDialogElement.prototype)) {
-      const outside = (e, dlg) => {
-        const r = dlg.getBoundingClientRect();
-        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-      };
-      let pressedOutside = false;
-      els.profileDialog.addEventListener("pointerdown", (e) => {
-        pressedOutside = outside(e, els.profileDialog);
-      });
-      els.profileDialog.addEventListener("pointerup", (e) => {
-        if (pressedOutside && outside(e, els.profileDialog)) {
-          els.profileDialog.close();
+  let supportsDisplayTransition;
+  function canTransitionDisplay() {
+    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+    if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+      return false;
+    }
+    const probe = document.createElement("div");
+    probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = "none";
+    supportsDisplayTransition = getComputedStyle(probe).display === "block";
+    probe.remove();
+    return supportsDisplayTransition;
+  }
+
+  function supportsTopLayerExit() {
+    return Boolean(window.CSS?.supports?.("overlay", "auto") && canTransitionDisplay());
+  }
+
+  async function closeTopLayer(dialog) {
+    if (!dialog?.open) return;
+    if (!supportsTopLayerExit()) {
+      dialog.setAttribute("data-closing", "");
+      const animations = dialog.getAnimations({ subtree: true });
+      if (animations.length > 0) {
+        await Promise.race([
+          Promise.allSettled(animations.map((a) => a.finished)),
+          new Promise((r) => setTimeout(r, 400)),
+        ]);
+      }
+      if (!dialog.hasAttribute("data-closing")) return;
+      dialog.removeAttribute("data-closing");
+    }
+    dialog.close();
+  }
+
+  function initHelpPopovers() {
+    const ownedTriggers = new WeakSet();
+    const lastSourceTrigger = new WeakMap();
+    const popStates = new WeakMap();
+    const supportsAnchorPos = Boolean(window.CSS?.supports?.("position-area", "block-start"));
+    const nativeInterestSupported = "interestForElement" in HTMLButtonElement.prototype;
+
+    const getAccessibleName = (el) => {
+      const labelledby = el.getAttribute("aria-labelledby");
+      if (labelledby) {
+        return labelledby
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent || "")
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+      return (el.getAttribute("aria-label") || el.textContent || el.getAttribute("title") || "")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+
+    const isPopoverOpen = (pop) => pop.matches(":popover-open, .\\:popover-open");
+
+    const positionPopoverFallback = (trigger, pop) => {
+      pop.setAttribute("data-anchored-fallback", "true");
+      const gap = 4;
+      const margin = 8;
+      const trigRect = trigger.getBoundingClientRect();
+      const popRect = pop.getBoundingClientRect();
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      const vh = document.documentElement.clientHeight || window.innerHeight;
+
+      let left = trigRect.left + trigRect.width / 2 - popRect.width / 2;
+      left = Math.max(margin, Math.min(vw - popRect.width - margin, left));
+
+      let top = trigRect.top - popRect.height - gap;
+      let placement = "top";
+      if (top < margin && trigRect.bottom + popRect.height + gap <= vh - margin) {
+        top = trigRect.bottom + gap;
+        placement = "bottom";
+      } else {
+        top = Math.max(margin, top);
+      }
+
+      pop.setAttribute("data-placement", placement);
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+    };
+
+    const resetPopoverPosition = (pop) => {
+      pop.removeAttribute("data-anchored-fallback");
+      pop.removeAttribute("data-placement");
+      pop.style.left = "";
+      pop.style.top = "";
+    };
+
+    const getStateFor = (pop) => {
+      let s = popStates.get(pop);
+      if (!s) {
+        s = { showTimer: null, hideTimer: null, hoverTrig: false, hoverPop: false, focusTrig: false };
+        popStates.set(pop, s);
+      }
+      return s;
+    };
+
+    const hidePopoverSafe = (pop) => {
+      if (!isPopoverOpen(pop)) return;
+      try {
+        pop.hidePopover();
+      } catch {
+        pop.classList.remove(":popover-open");
+      }
+    };
+
+    const openFromTrigger = (trigger, pop) => {
+      document.querySelectorAll(".help-popover").forEach((other) => {
+        if (other !== pop && isPopoverOpen(other)) {
+          hidePopoverSafe(other);
         }
       });
+      lastSourceTrigger.set(pop, trigger);
+      if (!isPopoverOpen(pop)) {
+        try {
+          pop.showPopover({ source: trigger });
+        } catch {
+          try {
+            pop.showPopover();
+          } catch {
+            // Fallback falls Popover-API komplett fehlt
+          }
+        }
+      }
+    };
+
+    // 1. Upfront ARIA-Wiring für alle [interestfor]-Toggletips
+    const triggers = Array.from(document.querySelectorAll("[interestfor]"));
+    for (const trigger of triggers) {
+      const targetId = trigger.getAttribute("interestfor");
+      if (!targetId) continue;
+      const target = document.getElementById(targetId);
+      if (!target || target.getAttribute("popover") !== "hint") continue;
+
+      const triggerName = getAccessibleName(trigger);
+      const hintText = target.textContent.replace(/\s+/g, " ").trim();
+      if (!target.hasAttribute("role") && triggerName !== hintText) {
+        target.setAttribute("role", "tooltip");
+      }
+
+      const opensOnActivate =
+        trigger.getAttribute("popovertarget") === targetId ||
+        trigger.getAttribute("commandfor") === targetId;
+
+      if (!triggerName && !trigger.hasAttribute("aria-labelledby")) {
+        trigger.setAttribute("aria-labelledby", targetId);
+      } else if (opensOnActivate) {
+        if (!trigger.hasAttribute("aria-expanded")) {
+          trigger.setAttribute("aria-expanded", String(isPopoverOpen(target)));
+        }
+        ownedTriggers.add(trigger);
+      } else if (!trigger.hasAttribute("aria-describedby") && triggerName !== hintText) {
+        trigger.setAttribute("aria-describedby", targetId);
+      }
+
+      // Quelle auch bei Klick/Tastatur-Aktivierung vormerken
+      trigger.addEventListener("pointerdown", () => lastSourceTrigger.set(target, trigger));
+      trigger.addEventListener("keydown", () => lastSourceTrigger.set(target, trigger));
+
+      if (!nativeInterestSupported) {
+        const st = getStateFor(target);
+        const scheduleHide = () => {
+          clearTimeout(st.showTimer);
+          clearTimeout(st.hideTimer);
+          st.hideTimer = setTimeout(() => {
+            if (!st.hoverTrig && !st.hoverPop && !st.focusTrig) {
+              hidePopoverSafe(target);
+            }
+          }, 180);
+        };
+
+        trigger.addEventListener("pointerenter", (e) => {
+          if (e.pointerType === "touch") return;
+          st.hoverTrig = true;
+          clearTimeout(st.hideTimer);
+          clearTimeout(st.showTimer);
+          st.showTimer = setTimeout(() => {
+            if (st.hoverTrig) {
+              openFromTrigger(trigger, target);
+            }
+          }, 80);
+        });
+
+        trigger.addEventListener("pointerleave", () => {
+          st.hoverTrig = false;
+          scheduleHide();
+        });
+
+        trigger.addEventListener("focusin", () => {
+          st.focusTrig = true;
+          clearTimeout(st.hideTimer);
+          openFromTrigger(trigger, target);
+        });
+
+        trigger.addEventListener("focusout", () => {
+          st.focusTrig = false;
+          scheduleHide();
+        });
+
+        if (!target.dataset.hoverWired) {
+          target.dataset.hoverWired = "1";
+          target.addEventListener("pointerenter", () => {
+            st.hoverPop = true;
+            clearTimeout(st.hideTimer);
+          });
+          target.addEventListener("pointerleave", () => {
+            st.hoverPop = false;
+            scheduleHide();
+          });
+        }
+      }
+    }
+
+    // 2. Popover="hint" Fallback via beforetoggle
+    const probe = document.createElement("div");
+    probe.popover = "hint";
+    if (probe.popover !== "hint") {
+      document.addEventListener(
+        "beforetoggle",
+        (event) => {
+          const target = event.target;
+          if (
+            event.newState === "open" &&
+            target instanceof HTMLElement &&
+            target.getAttribute("popover") === "hint" &&
+            target.id &&
+            document.querySelector(`[popovertarget="${CSS.escape(target.id)}"]`)
+          ) {
+            target.setAttribute("popover", "auto");
+          }
+        },
+        true
+      );
+    }
+
+    // 3. Synchronisiere aria-expanded & Fallback-Positionierung beim Toggle (Capture)
+    document.addEventListener(
+      "toggle",
+      (event) => {
+        const pop = event.target;
+        if (!(pop instanceof HTMLElement) || !pop.id) return;
+
+        const isOpen = event.newState === "open";
+        document
+          .querySelectorAll(`[interestfor="${CSS.escape(pop.id)}"]`)
+          .forEach((tr) => {
+            if (ownedTriggers.has(tr)) {
+              tr.setAttribute("aria-expanded", String(isOpen));
+            }
+          });
+
+        if (!pop.classList.contains("help-popover")) return;
+
+        if (isOpen) {
+          const srcTrigger =
+            lastSourceTrigger.get(pop) ||
+            document.querySelector(`[interestfor="${CSS.escape(pop.id)}"]`);
+          if (srcTrigger) {
+            if (!supportsAnchorPos) {
+              positionPopoverFallback(srcTrigger, pop);
+            } else {
+              requestAnimationFrame(() => {
+                if (!isPopoverOpen(pop)) return;
+                const pr = pop.getBoundingClientRect();
+                const tr = srcTrigger.getBoundingClientRect();
+                const unanchored =
+                  (pr.top === 0 && pr.left === 0) ||
+                  Math.abs(pr.top - tr.top) > 260 ||
+                  Math.abs(pr.left - tr.left) > 360;
+                if (unanchored) {
+                  positionPopoverFallback(srcTrigger, pop);
+                }
+              });
+            }
+          }
+        } else {
+          const st = popStates.get(pop);
+          if (st) {
+            clearTimeout(st.showTimer);
+            clearTimeout(st.hideTimer);
+            st.hoverTrig = false;
+            st.hoverPop = false;
+            st.focusTrig = false;
+          }
+          resetPopoverPosition(pop);
+        }
+      },
+      true
+    );
+
+    const repositionOpenPopovers = () => {
+      document.querySelectorAll('.help-popover[data-anchored-fallback="true"]').forEach((pop) => {
+        if (!isPopoverOpen(pop)) return;
+        const tr =
+          lastSourceTrigger.get(pop) ||
+          document.querySelector(`[interestfor="${CSS.escape(pop.id)}"]`);
+        if (tr) positionPopoverFallback(tr, pop);
+      });
+    };
+    window.addEventListener("resize", repositionOpenPopovers);
+    document.addEventListener("scroll", repositionOpenPopovers, true);
+  }
+
+  function installUiEnhancements() {
+    initHelpPopovers();
+
+    const dialogs = [els.profileDialog, els.guestSaveDialog].filter(Boolean);
+    for (const dlg of dialogs) {
+      dlg.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        closeTopLayer(dlg);
+      });
+
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const outside = (e) => {
+          const r = dlg.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        let pressedOutside = false;
+        dlg.addEventListener("pointerdown", (e) => {
+          pressedOutside = outside(e);
+        });
+        dlg.addEventListener("pointerup", (e) => {
+          if (pressedOutside && outside(e)) {
+            closeTopLayer(dlg);
+          }
+        });
+      }
     }
 
     const syncAria = (el) => {
@@ -1026,29 +1425,44 @@
       showToast("Gastmodus zurückgesetzt.");
     });
 
-    els.btnSaveGuest.addEventListener("click", async () => {
-      const customName = window.prompt("Name für das neue dauerhafte SQLite-Profil:", "Mein Profil");
-      if (customName === null) return;
-      const created = await apiFetch("/api/guest/save-as-profile", {
-        method: "POST",
-        body: JSON.stringify({ profile_name: customName }),
-      });
-      await loadProfiles(created.id);
-      await refreshProfileData();
-      showToast(`Gastdaten dauerhaft als "${created.name}" gespeichert.`);
+    els.btnSaveGuest.addEventListener("click", () => {
+      els.guestProfileName.value = "Mein Profil";
+      els.guestSaveDialog.showModal();
+      els.guestProfileName.select();
     });
+
+    els.guestSaveForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!els.guestSaveForm.reportValidity()) return;
+      const customName = els.guestProfileName.value.trim() || "Mein Profil";
+      try {
+        const created = await apiFetch("/api/guest/save-as-profile", {
+          method: "POST",
+          body: JSON.stringify({ profile_name: customName }),
+        });
+        await closeTopLayer(els.guestSaveDialog);
+        await loadProfiles(created.id);
+        await refreshProfileData();
+        showToast(`Gastdaten dauerhaft als "${created.name}" gespeichert.`);
+      } catch (err) {
+        showToast(`Speichern fehlgeschlagen: ${err.message}`);
+      }
+    });
+
+    els.btnCloseGuestDialog.addEventListener("click", () => closeTopLayer(els.guestSaveDialog));
+    els.btnCancelGuestDialog.addEventListener("click", () => closeTopLayer(els.guestSaveDialog));
 
     els.btnEditProfile.addEventListener("click", () => openProfileDialog("edit"));
     els.btnNewProfile.addEventListener("click", () => openProfileDialog("new"));
-    els.btnCloseDialog.addEventListener("click", () => els.profileDialog.close());
-    els.btnCancelProfile.addEventListener("click", () => els.profileDialog.close());
+    els.btnCloseDialog.addEventListener("click", () => closeTopLayer(els.profileDialog));
+    els.btnCancelProfile.addEventListener("click", () => closeTopLayer(els.profileDialog));
     els.profileForm.addEventListener("submit", handleSaveProfile);
 
     els.btnDeleteProfile.addEventListener("click", async () => {
       if (state.activeProfileId === GUEST_ID) return;
       try {
         await apiFetch(`/api/profiles/${state.activeProfileId}`, { method: "DELETE" });
-        els.profileDialog.close();
+        await closeTopLayer(els.profileDialog);
         state.activeProfileId = null;
         await loadProfiles();
         await refreshProfileData();
