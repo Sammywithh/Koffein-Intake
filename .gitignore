@@ -1,0 +1,46 @@
+# Python Bytecode & Caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtuelle Umgebungen
+.venv/
+venv/
+env/
+.ENV/
+
+# Test-, Lint- & Coverage-Caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+
+# Build & Distribution
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+
+# Lokale Laufzeitdaten (Portable-Modus & SQLite)
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Logs & OS-/Editor-Dateien
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
