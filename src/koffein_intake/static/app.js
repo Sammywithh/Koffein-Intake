@@ -36,6 +36,9 @@
     kpiSleepSub: document.getElementById("kpi-sleep-sub"),
     kpiHalfLife: document.getElementById("kpi-half-life"),
     kpiVd: document.getElementById("kpi-vd"),
+    kpiDailyDose: document.getElementById("kpi-daily-dose"),
+    kpiDailySub: document.getElementById("kpi-daily-sub"),
+    dailyDoseProgress: document.getElementById("daily-dose-progress"),
 
     canvas: document.getElementById("pk-canvas"),
     tooltip: document.getElementById("chart-tooltip"),
@@ -67,6 +70,7 @@
     btnSetNow: document.getElementById("btn-set-now"),
     durationMinutes: document.getElementById("duration-minutes"),
     durationChips: Array.from(document.querySelectorAll(".btn-chip")),
+    intakeDailyPreview: document.getElementById("intake-daily-preview"),
 
     optDosePreview: document.getElementById("opt-dose-preview"),
     optDurPreview: document.getElementById("opt-dur-preview"),
@@ -100,6 +104,7 @@
     profSmoker: document.getElementById("prof-smoker"),
     profOc: document.getElementById("prof-oc"),
     profKa: document.getElementById("prof-ka"),
+    profMaxDailyDose: document.getElementById("prof-max-daily-dose"),
     profSleepTime: document.getElementById("prof-sleep-time"),
     profSleepThreshold: document.getElementById("prof-sleep-threshold"),
 
@@ -203,7 +208,11 @@
     if (preferredId !== null) {
       state.activeProfileId = preferredId;
     } else if (state.activeProfileId === null) {
-      state.activeProfileId = state.profiles.length > 0 ? state.profiles[0].id : GUEST_ID;
+      if (data.active_profile_id !== undefined && data.active_profile_id !== null) {
+        state.activeProfileId = Number(data.active_profile_id);
+      } else {
+        state.activeProfileId = state.profiles.length > 0 ? state.profiles[0].id : GUEST_ID;
+      }
     }
 
     renderProfileSelect();
@@ -267,6 +276,7 @@
     state.curveData = curveResp;
     renderIntakesTable();
     renderKPIs();
+    recomputeConsumedCaffeine();
     drawChart();
   }
 
@@ -362,6 +372,31 @@
     els.consumedCaffeine.value = String(doseMg);
     els.optDosePreview.textContent = `${doseMg.toFixed(1)} mg`;
     els.optDurPreview.textContent = `${Number(els.durationMinutes.value || 0)} Min.`;
+
+    if (els.intakeDailyPreview) {
+      const selectedDay = (els.startTime.value || toLocalInputValue(new Date())).slice(0, 10);
+      const existingOnDay = (state.intakes || [])
+        .filter((item) => String(item.start_time_iso || "").slice(0, 10) === selectedDay)
+        .reduce((acc, item) => acc + Math.max(0, Number(item.caffeine_mg || 0)), 0);
+      const maxDaily = Math.max(25, Number(getActiveProfile()?.max_daily_dose_mg ?? 400));
+      const projected = existingOnDay + doseMg;
+      const pctOfMax = (projected / maxDaily) * 100;
+      const diff = maxDaily - projected;
+
+      if (projected > maxDaily) {
+        els.intakeDailyPreview.textContent =
+          `⚠ Mit dieser Dosis am ${selectedDay.slice(8, 10)}.${selectedDay.slice(5, 7)}.: ${projected.toFixed(1)} / ${maxDaily.toFixed(0)} mg (${pctOfMax.toFixed(0)} % · +${Math.abs(diff).toFixed(1)} mg über Limit)`;
+        els.intakeDailyPreview.className = "daily-preview-line is-danger";
+      } else if (pctOfMax >= 80) {
+        els.intakeDailyPreview.textContent =
+          `Mit dieser Dosis am ${selectedDay.slice(8, 10)}.${selectedDay.slice(5, 7)}.: ${projected.toFixed(1)} / ${maxDaily.toFixed(0)} mg (${pctOfMax.toFixed(0)} % · noch ${diff.toFixed(1)} mg frei)`;
+        els.intakeDailyPreview.className = "daily-preview-line is-warn";
+      } else {
+        els.intakeDailyPreview.textContent =
+          `Mit dieser Dosis am ${selectedDay.slice(8, 10)}.${selectedDay.slice(5, 7)}.: ${projected.toFixed(1)} / ${maxDaily.toFixed(0)} mg (${pctOfMax.toFixed(0)} % · noch ${diff.toFixed(1)} mg frei)`;
+        els.intakeDailyPreview.className = "daily-preview-line";
+      }
+    }
   }
 
   async function handleResearchProduct() {
@@ -483,6 +518,31 @@
 
     els.kpiHalfLife.textContent = `${summary.effective_half_life_h.toFixed(2)} h`;
     els.kpiVd.textContent = `V_d: ${summary.volume_of_distribution_l.toFixed(1)} l · k_e=${summary.ke_per_h.toFixed(3)} h⁻¹`;
+
+    const dailyTotal = Number(summary.daily_total_dose_mg ?? 0);
+    const maxDaily = Math.max(25, Number(summary.max_daily_dose_mg ?? prof.max_daily_dose_mg ?? 400));
+    const dailyPct = Number(summary.daily_dose_percent ?? (dailyTotal / maxDaily) * 100);
+    const remaining = Number(summary.remaining_daily_dose_mg ?? maxDaily - dailyTotal);
+
+    if (els.kpiDailyDose && els.dailyDoseProgress && els.kpiDailySub) {
+      els.kpiDailyDose.textContent = `${dailyTotal.toFixed(1)} / ${maxDaily.toFixed(0)} mg (${dailyPct.toFixed(0)} %)`;
+      els.dailyDoseProgress.max = maxDaily;
+      els.dailyDoseProgress.value = Math.min(dailyTotal, maxDaily);
+
+      if (dailyTotal > maxDaily) {
+        els.dailyDoseProgress.dataset.level = "danger";
+        els.kpiDailySub.textContent = `⚠ Tageslimit um +${Math.abs(remaining).toFixed(1)} mg überschritten`;
+        els.kpiDailySub.className = "daily-budget-sub is-danger";
+      } else if (dailyPct >= 75) {
+        els.dailyDoseProgress.dataset.level = "warn";
+        els.kpiDailySub.textContent = `Noch ${remaining.toFixed(1)} mg Restbudget heute (nah am Limit)`;
+        els.kpiDailySub.className = "daily-budget-sub is-warn";
+      } else {
+        delete els.dailyDoseProgress.dataset.level;
+        els.kpiDailySub.textContent = `✓ Noch ${remaining.toFixed(1)} mg Restbudget heute`;
+        els.kpiDailySub.className = "daily-budget-sub";
+      }
+    }
   }
 
   function renderIntakesTable() {
@@ -966,6 +1026,7 @@
       els.profSmoker.checked = false;
       els.profOc.checked = false;
       els.profKa.value = "3.0";
+      els.profMaxDailyDose.value = "400";
       els.profSleepTime.value = "23:00";
       els.profSleepThreshold.value = "40";
       els.btnDeleteProfile.hidden = true;
@@ -985,6 +1046,7 @@
       els.profSmoker.checked = Boolean(prof.is_smoker);
       els.profOc.checked = Boolean(prof.oral_contraceptives);
       els.profKa.value = String(prof.absorption_ka_per_h);
+      els.profMaxDailyDose.value = String(prof.max_daily_dose_mg ?? 400);
       els.profSleepTime.value = prof.sleep_time || "23:00";
       els.profSleepThreshold.value = String(prof.sleep_threshold_mg ?? 40);
       els.btnDeleteProfile.hidden = prof.id === GUEST_ID || state.profiles.length <= 1;
@@ -1011,6 +1073,7 @@
       is_smoker: els.profSmoker.checked,
       oral_contraceptives: els.profOc.checked,
       absorption_ka_per_h: Number(els.profKa.value),
+      max_daily_dose_mg: Number(els.profMaxDailyDose.value),
       sleep_time: els.profSleepTime.value,
       sleep_threshold_mg: Number(els.profSleepThreshold.value),
     };
@@ -1401,6 +1464,16 @@
       els.optimizerResults.hidden = true;
       renderProfileSelect();
       syncOptimizerDefaultsFromProfile();
+      if (state.activeProfileId !== GUEST_ID) {
+        try {
+          await apiFetch("/api/profiles/active", {
+            method: "PUT",
+            body: JSON.stringify({ profile_id: state.activeProfileId }),
+          });
+        } catch (err) {
+          showToast(`Standardprofil konnte nicht gemerkt werden: ${err.message}`);
+        }
+      }
       await refreshProfileData();
     });
 
@@ -1508,7 +1581,9 @@
 
     els.btnSetNow.addEventListener("click", () => {
       els.startTime.value = toLocalInputValue(new Date());
+      recomputeConsumedCaffeine();
     });
+    els.startTime.addEventListener("change", recomputeConsumedCaffeine);
 
     for (const chip of els.durationChips) {
       chip.addEventListener("click", () => {

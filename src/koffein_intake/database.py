@@ -28,6 +28,7 @@ DEFAULT_PROFILE_VALUES: dict[str, Any] = {
     "absorption_ka_per_h": 3.0,
     "sleep_time": "23:00",
     "sleep_threshold_mg": 40.0,
+    "max_daily_dose_mg": 400.0,
 }
 
 HABITUATION_MULTIPLIERS: dict[str, float] = {
@@ -124,6 +125,10 @@ def enrich_profile(raw: dict[str, Any]) -> dict[str, Any]:
     profile["effective_half_life_h"] = eff_t_half
     profile["volume_of_distribution_l"] = vd_l
     profile["ke_per_h"] = round(math.log(2.0) / eff_t_half, 4)
+    raw_max_daily = profile.get("max_daily_dose_mg")
+    profile["max_daily_dose_mg"] = round(
+        max(25.0, float(raw_max_daily if raw_max_daily is not None else 400.0)), 1
+    )
     return profile
 
 
@@ -173,6 +178,7 @@ class DatabaseManager:
                     absorption_ka_per_h REAL NOT NULL DEFAULT 3.0,
                     sleep_time TEXT NOT NULL DEFAULT '23:00',
                     sleep_threshold_mg REAL NOT NULL DEFAULT 40.0,
+                    max_daily_dose_mg REAL NOT NULL DEFAULT 400.0,
                     created_at TEXT NOT NULL
                 );
 
@@ -213,6 +219,13 @@ class DatabaseManager:
                     ON intakes(profile_id, start_time_iso);
                 """
             )
+            profile_cols = {
+                row["name"] for row in conn.execute("PRAGMA table_info(profiles)").fetchall()
+            }
+            if "max_daily_dose_mg" not in profile_cols:
+                conn.execute(
+                    "ALTER TABLE profiles ADD COLUMN max_daily_dose_mg REAL NOT NULL DEFAULT 400.0"
+                )
             if seed_default_profile:
                 count = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
                 if count == 0:
@@ -228,8 +241,8 @@ class DatabaseManager:
                 name, gender, weight_kg, height_cm, age,
                 base_half_life_h, is_smoker, oral_contraceptives,
                 habituation, custom_half_life_h, absorption_ka_per_h,
-                sleep_time, sleep_threshold_mg, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                sleep_time, sleep_threshold_mg, max_daily_dose_mg, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(merged["name"]).strip() or "Profil",
@@ -247,6 +260,7 @@ class DatabaseManager:
                 float(merged["absorption_ka_per_h"]),
                 str(merged["sleep_time"]),
                 float(merged["sleep_threshold_mg"]),
+                float(merged.get("max_daily_dose_mg") or 400.0),
                 _now_iso(),
             ),
         )
@@ -308,7 +322,8 @@ class DatabaseManager:
                     custom_half_life_h = ?,
                     absorption_ka_per_h = ?,
                     sleep_time = ?,
-                    sleep_threshold_mg = ?
+                    sleep_threshold_mg = ?,
+                    max_daily_dose_mg = ?
                 WHERE id = ?
                 """,
                 (
@@ -325,6 +340,7 @@ class DatabaseManager:
                     float(merged["absorption_ka_per_h"]),
                     str(merged["sleep_time"]),
                     float(merged["sleep_threshold_mg"]),
+                    float(merged.get("max_daily_dose_mg") or 400.0),
                     profile_id,
                 ),
             )

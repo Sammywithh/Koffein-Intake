@@ -116,3 +116,47 @@ def test_guest_mode_isolation_and_save_to_db(tmp_path: Path) -> None:
     guest.reset()
     assert guest.list_intakes() == []
     assert guest.get_profile()["weight_kg"] == 75.0
+
+
+def test_max_daily_dose_persistence_and_schema_migration(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_file = tmp_path / "legacy.db"
+    # Simuliere bestehende SQLite-DB ohne Spalte max_daily_dose_mg
+    with sqlite3.connect(db_file) as conn:
+        conn.execute(
+            """
+            CREATE TABLE profiles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                gender TEXT NOT NULL DEFAULT 'd',
+                weight_kg REAL NOT NULL DEFAULT 75.0,
+                height_cm REAL NOT NULL DEFAULT 175.0,
+                age INTEGER NOT NULL DEFAULT 30,
+                base_half_life_h REAL NOT NULL DEFAULT 4.5,
+                is_smoker INTEGER NOT NULL DEFAULT 0,
+                oral_contraceptives INTEGER NOT NULL DEFAULT 0,
+                habituation TEXT NOT NULL DEFAULT 'low',
+                custom_half_life_h REAL NULL,
+                absorption_ka_per_h REAL NOT NULL DEFAULT 3.0,
+                sleep_time TEXT NOT NULL DEFAULT '23:00',
+                sleep_threshold_mg REAL NOT NULL DEFAULT 40.0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO profiles (name, created_at) VALUES ('Bestandsnutzer', '2026-11-15T10:00:00')"
+        )
+
+    db = DatabaseManager(db_file, seed_default_profile=True)
+    profiles = db.list_profiles()
+    assert len(profiles) == 1
+    assert profiles[0]["name"] == "Bestandsnutzer"
+    assert profiles[0]["max_daily_dose_mg"] == 400.0
+
+    updated = db.update_profile(profiles[0]["id"], {"max_daily_dose_mg": 300.0})
+    assert updated is not None
+    assert updated["max_daily_dose_mg"] == 300.0
+    assert db.get_profile(profiles[0]["id"])["max_daily_dose_mg"] == 300.0
+

@@ -256,6 +256,9 @@ def test_ui_serves_help_toggletips_and_modern_styles(tmp_path: Path) -> None:
     assert 'interestfor="help-prof-ka"' in html
     assert 'popovertarget="help-prof-ka"' in html
     assert 'id="guest-save-dialog"' in html
+    assert 'id="daily-dose-progress"' in html
+    assert 'id="prof-max-daily-dose"' in html
+    assert 'interestfor="help-kpi-daily-max"' in html
 
     static_dir = Path(app.state.paths.data_dir)
     assert static_dir.exists()
@@ -264,4 +267,64 @@ def test_ui_serves_help_toggletips_and_modern_styles(tmp_path: Path) -> None:
     assert "light-dark(" in css_text
     assert "position-area: block-start" in css_text
     assert "initHelpPopovers" in js_text
+
+
+def test_active_profile_persistence_and_daily_dose_across_restarts(tmp_path: Path) -> None:
+    app_dir = tmp_path / "persistent_appdata"
+    app1 = create_app(custom_dir=app_dir)
+    client1 = ASGITestClient(app1)
+
+    created = client1.post(
+        "/api/profiles",
+        json={
+            "name": "Semih",
+            "gender": "m",
+            "weight_kg": 78.0,
+            "height_cm": 180.0,
+            "age": 28,
+            "max_daily_dose_mg": 300.0,
+        },
+    ).json()
+    pid = created["id"]
+    assert created["max_daily_dose_mg"] == 300.0
+
+    # Profilwechsel explizit speichern
+    act_resp = client1.put("/api/profiles/active", json={"profile_id": pid})
+    assert act_resp.status_code == 200
+    assert act_resp.json()["default_profile_id"] == pid
+
+    # Zwei Einnahmen am selben Tag (320 mg > 300 mg Limit)
+    for hh in ("09:00", "13:00"):
+        client1.post(
+            "/api/intakes",
+            json={
+                "profile_id": pid,
+                "product_name": "Monster Energy",
+                "unit": "ml",
+                "standard_size": 500.0,
+                "consumed_amount": 500.0,
+                "consumed_percent": 100.0,
+                "caffeine_mg": 160.0,
+                "start_time_iso": f"2026-11-17T{hh}:00",
+                "duration_minutes": 15.0,
+            },
+        )
+
+    # Neustart der App mit demselben Datenverzeichnis
+    app2 = create_app(custom_dir=app_dir)
+    client2 = ASGITestClient(app2)
+    prof_state = client2.get("/api/profiles").json()
+    assert prof_state["active_profile_id"] == pid
+    matched = [p for p in prof_state["profiles"] if p["id"] == pid][0]
+    assert matched["name"] == "Semih"
+    assert matched["max_daily_dose_mg"] == 300.0
+
+    curve = client2.get(
+        "/api/pharmacokinetics/curve",
+        params={"profile_id": pid, "reference_time_iso": "2026-11-17T14:00:00"},
+    ).json()
+    assert curve["summary"]["daily_total_dose_mg"] == 320.0
+    assert curve["summary"]["max_daily_dose_mg"] == 300.0
+    assert curve["summary"]["daily_dose_exceeded"] is True
+
 

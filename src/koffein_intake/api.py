@@ -42,6 +42,7 @@ class ProfilePayload(BaseModel):
     absorption_ka_per_h: float = Field(default=3.0, ge=0.2, le=15.0)
     sleep_time: str = "23:00"
     sleep_threshold_mg: float = Field(default=40.0, ge=0.0, le=500.0)
+    max_daily_dose_mg: float = Field(default=400.0, ge=25.0, le=2000.0)
 
 
 class ProfileUpdatePayload(BaseModel):
@@ -59,6 +60,11 @@ class ProfileUpdatePayload(BaseModel):
     absorption_ka_per_h: Optional[float] = Field(default=None, ge=0.2, le=15.0)
     sleep_time: Optional[str] = None
     sleep_threshold_mg: Optional[float] = Field(default=None, ge=0.0, le=500.0)
+    max_daily_dose_mg: Optional[float] = Field(default=None, ge=25.0, le=2000.0)
+
+
+class ActiveProfilePayload(BaseModel):
+    profile_id: int
 
 
 class GuestSavePayload(BaseModel):
@@ -194,16 +200,45 @@ def create_app(
     # ------------------------------------------------------------------
     # Profiles & Guest Mode
     # ------------------------------------------------------------------
+    def _resolve_active_profile_id() -> int:
+        saved_id = config.get("default_profile_id")
+        if saved_id is not None:
+            try:
+                pid = int(saved_id)
+                if db.get_profile(pid) is not None:
+                    return pid
+            except (TypeError, ValueError):
+                pass
+        profiles = db.list_profiles()
+        return int(profiles[0]["id"]) if profiles else GUEST_PROFILE_ID
+
     @app.get("/api/profiles")
     async def list_profiles() -> dict[str, Any]:
         return {
             "profiles": db.list_profiles(),
             "guest": guest_store.get_profile(),
+            "active_profile_id": _resolve_active_profile_id(),
+        }
+
+    @app.put("/api/profiles/active")
+    async def set_active_profile(payload: ActiveProfilePayload) -> dict[str, Any]:
+        pid = int(payload.profile_id)
+        if pid != GUEST_PROFILE_ID and db.get_profile(pid) is None:
+            raise HTTPException(status_code=404, detail="Profil nicht gefunden.")
+        if pid != GUEST_PROFILE_ID:
+            config["default_profile_id"] = pid
+            save_config(paths, config)
+        return {
+            "active_profile_id": pid,
+            "default_profile_id": config.get("default_profile_id"),
         }
 
     @app.post("/api/profiles")
     async def create_profile(payload: ProfilePayload) -> dict[str, Any]:
-        return db.create_profile(payload.model_dump())
+        created = db.create_profile(payload.model_dump())
+        config["default_profile_id"] = created["id"]
+        save_config(paths, config)
+        return created
 
     @app.put("/api/profiles/{profile_id}")
     async def update_profile(profile_id: int, payload: ProfileUpdatePayload) -> dict[str, Any]:
@@ -229,6 +264,10 @@ def create_app(
         deleted = db.delete_profile(profile_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Profil nicht gefunden.")
+        if config.get("default_profile_id") == profile_id:
+            remaining = db.list_profiles()
+            config["default_profile_id"] = remaining[0]["id"] if remaining else None
+            save_config(paths, config)
         return {"deleted": True, "id": profile_id}
 
     @app.post("/api/guest/reset")
@@ -238,6 +277,8 @@ def create_app(
     @app.post("/api/guest/save-as-profile")
     async def save_guest_as_profile(payload: GuestSavePayload) -> dict[str, Any]:
         created = guest_store.save_to_database(db, profile_name=payload.profile_name)
+        config["default_profile_id"] = created["id"]
+        save_config(paths, config)
         return created
 
     # ------------------------------------------------------------------

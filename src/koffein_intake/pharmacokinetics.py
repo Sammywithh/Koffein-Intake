@@ -349,6 +349,16 @@ def generate_pk_series(
     )
     sleep_mg = evaluate_total_caffeine(bed_dt, intakes, ka, ke)
 
+    next_day = day_start + timedelta(days=1)
+    daily_total_dose_mg = sum(
+        max(0.0, float(item.get("caffeine_mg", 0.0)))
+        for item in intakes
+        if day_start <= parse_iso_local(str(item["start_time_iso"])) < next_day
+    )
+    max_daily_dose_mg = max(25.0, float(profile.get("max_daily_dose_mg") or 400.0))
+    remaining_daily_dose_mg = round(max_daily_dose_mg - daily_total_dose_mg, 2)
+    daily_dose_percent = round((daily_total_dose_mg / max_daily_dose_mg) * 100.0, 1)
+
     return {
         "reference_time_iso": ref.isoformat(),
         "window_start_iso": window_start.isoformat(),
@@ -373,6 +383,11 @@ def generate_pk_series(
             "volume_of_distribution_l": round(vd_l, 2),
             "ke_per_h": round(ke, 4),
             "ka_per_h": round(ka, 3),
+            "daily_total_dose_mg": round(daily_total_dose_mg, 2),
+            "max_daily_dose_mg": round(max_daily_dose_mg, 1),
+            "remaining_daily_dose_mg": remaining_daily_dose_mg,
+            "daily_dose_percent": daily_dose_percent,
+            "daily_dose_exceeded": daily_total_dose_mg > max_daily_dose_mg,
         },
     }
 

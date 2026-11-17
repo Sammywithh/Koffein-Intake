@@ -137,6 +137,39 @@
         <p class="kpi-value" id="kpi-half-life">4,50 h</p>
         <p class="kpi-sub" id="kpi-vd">V_d: 45,0 l</p>
       </article>
+
+      <div class="daily-budget-bar" aria-labelledby="daily-dose-heading">
+        <div class="daily-budget-info">
+          <div class="label-row">
+            <h2 id="daily-dose-heading">Maximale Tagesdosis</h2>
+            <button
+              type="button"
+              class="help-tip"
+              interestfor="help-kpi-daily-max"
+              popovertarget="help-kpi-daily-max"
+              popovertargetaction="show"
+              aria-label="Erklärung zu Maximale Tagesdosis"
+            >?</button>
+            <div id="help-kpi-daily-max" class="help-popover" popover="hint" role="tooltip">
+              <div class="help-popover-inner">
+                <strong>Tägliche Gesamtaufnahme vs. Richtwert</strong>
+                <p>Summiert alle heute protokollierten Koffeindosen und vergleicht sie mit deinem Tageslimit (EFSA-Richtwert für gesunde Erwachsene: 400 mg/Tag, im Physiologie-Dialog anpassbar).</p>
+              </div>
+            </div>
+          </div>
+          <p class="daily-budget-numbers" id="kpi-daily-dose">0,0 / 400 mg (0 %)</p>
+        </div>
+        <div class="daily-budget-meter">
+          <progress
+            id="daily-dose-progress"
+            class="daily-progress"
+            value="0"
+            max="400"
+            aria-labelledby="daily-dose-heading"
+          ></progress>
+          <p class="daily-budget-sub" id="kpi-daily-sub">✓ Noch 400,0 mg Restbudget heute</p>
+        </div>
+      </div>
     </section>
 
     <!-- Hauptbereich: Verlauf + Steuerpult -->
@@ -484,6 +517,8 @@
                 <button type="button" class="btn-chip" data-dur="30">30 Min. (Dose)</button>
                 <button type="button" class="btn-chip" data-dur="60">60 Min.</button>
               </div>
+
+              <p class="daily-preview-line" id="intake-daily-preview"></p>
             </fieldset>
 
             <button type="submit" id="btn-add-intake" class="btn btn-primary btn-block">
@@ -805,7 +840,7 @@
         </div>
       </fieldset>
 
-      <div class="grid-3">
+      <div class="grid-2">
         <div class="field">
           <div class="label-row">
             <label for="prof-ka">Resorption kₐ (h⁻¹)</label>
@@ -825,6 +860,27 @@
             </div>
           </div>
           <input type="number" id="prof-ka" name="absorption_ka_per_h" min="0.2" max="15" step="0.1" value="3.0" required>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="prof-max-daily-dose">Max. Tagesdosis (mg)</label>
+            <button
+              type="button"
+              class="help-tip"
+              interestfor="help-prof-max-daily"
+              popovertarget="help-prof-max-daily"
+              popovertargetaction="show"
+              aria-label="Erklärung zu Maximale Tagesdosis"
+            >?</button>
+            <div id="help-prof-max-daily" class="help-popover" popover="hint" role="tooltip">
+              <div class="help-popover-inner">
+                <strong>Tägliche Obergrenze (mg)</strong>
+                <p>Persönlicher Richtwert für die gesamte Koffeinaufnahme pro Kalendertag. Die EFSA empfiehlt für gesunde Erwachsene maximal 400 mg/Tag (bei Schwangerschaft z. B. 200 mg).</p>
+              </div>
+            </div>
+          </div>
+          <input type="number" id="prof-max-daily-dose" name="max_daily_dose_mg" min="25" max="2000" step="1" value="400" required>
         </div>
 
         <div class="field">

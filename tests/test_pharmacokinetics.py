@@ -190,3 +190,40 @@ def test_optimizer_rejects_late_bedtime_absorption_trick_and_exceeding_peak() ->
     assert opt["sleep_optimization"]["feasible_at_reference"] is False
     assert opt["sleep_optimization"]["status"] == "too_late_for_bedtime"
     assert opt["sleep_optimization"]["falls_below_target_time_iso"] is not None
+
+
+def test_daily_dose_summary_calculation() -> None:
+    profile = {**_sample_profile(), "max_daily_dose_mg": 300.0}
+    intakes = [
+        # Vortag darf nicht in die heutige Tagesdosis zählen
+        {
+            "product_name": "Vortags-Kaffee",
+            "start_time_iso": "2026-11-13T21:00:00",
+            "duration_minutes": 10.0,
+            "caffeine_mg": 100.0,
+        },
+        {
+            "product_name": "Filterkaffee",
+            "start_time_iso": "2026-11-14T08:30:00",
+            "duration_minutes": 10.0,
+            "caffeine_mg": 120.0,
+        },
+        {
+            "product_name": "Koffeintablette",
+            "start_time_iso": "2026-11-14T14:00:00",
+            "duration_minutes": 0.0,
+            "caffeine_mg": 200.0,
+        },
+    ]
+    series = generate_pk_series(
+        intakes=intakes,
+        profile=profile,
+        reference_time=datetime(2026, 11, 14, 15, 0, 0),
+    )
+    summary = series["summary"]
+    assert summary["daily_total_dose_mg"] == 320.0
+    assert summary["max_daily_dose_mg"] == 300.0
+    assert summary["remaining_daily_dose_mg"] == -20.0
+    assert abs(summary["daily_dose_percent"] - 106.7) < 0.2
+    assert summary["daily_dose_exceeded"] is True
+
