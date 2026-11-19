@@ -1,0 +1,29 @@
+[Unit]
+Description=Koffein-Intake — Pharmakokinetik-Monitor & Optimierer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=koffein
+Group=koffein
+WorkingDirectory=/opt/koffein-intake
+EnvironmentFile=-/etc/koffein-intake/koffein-intake.env
+ExecStart=/opt/koffein-intake/.venv/bin/python /opt/koffein-intake/run.py --no-browser
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+# Proxmox-LXC-kompatible Basis-Härtung (funktioniert auch ohne aktiviertes Nesting)
+NoNewPrivileges=true
+UMask=0027
+LimitNOFILE=4096
+
+# Optionale strengere Härtung (nur aktivieren, falls im Proxmox-LXC "Nesting" aktiviert ist):
+# PrivateTmp=true
+# ProtectSystem=strict
+# ProtectHome=true
+# ReadWritePaths=/var/lib/koffein-intake
+
+[Install]
+WantedBy=multi-user.target
