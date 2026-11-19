@@ -328,3 +328,36 @@ def test_active_profile_persistence_and_daily_dose_across_restarts(tmp_path: Pat
     assert curve["summary"]["daily_dose_exceeded"] is True
 
 
+def test_healthz_cache_headers_and_server_cli_env(tmp_path: Path, monkeypatch) -> None:
+    from koffein_intake.main import build_parser
+
+    app = create_app(custom_dir=tmp_path / "srv_test")
+    client = ASGITestClient(app)
+
+    health = client.get("/healthz")
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    assert health.json()["database"] == "ok"
+
+    index_resp = client.get("/")
+    assert index_resp.status_code == 200
+    assert index_resp.headers.get("cache-control") == "no-cache"
+
+    # CLI ENV-Defaults für systemd/Linux-Serverdienst prüfen
+    monkeypatch.setenv("KOFFEIN_HOST", "0.0.0.0")
+    monkeypatch.setenv("KOFFEIN_PORT", "9090")
+    monkeypatch.setenv("KOFFEIN_DATA_DIR", "/var/lib/koffein-intake")
+    monkeypatch.setenv("KOFFEIN_NO_BROWSER", "1")
+    monkeypatch.setenv("KOFFEIN_PROXY_HEADERS", "true")
+    monkeypatch.setenv("KOFFEIN_LOG_LEVEL", "warning")
+
+    args = build_parser().parse_args([])
+    assert args.host == "0.0.0.0"
+    assert args.port == 9090
+    assert args.data_dir == "/var/lib/koffein-intake"
+    assert args.no_browser is True
+    assert args.proxy_headers is True
+    assert args.log_level == "warning"
+
+
+

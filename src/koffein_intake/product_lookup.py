@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 from typing import Any
 
 import httpx
 
+from koffein_intake import __version__
 from koffein_intake.database import DatabaseManager, normalize_product_name
 
 SEED_PRODUCTS: list[dict[str, Any]] = [
@@ -724,8 +726,34 @@ class ProductLookupService:
     ) -> None:
         self.db = db
         self.config = config or {}
-        self._http_client = http_client
+        self._external_http_client = http_client
+        self._owned_http_client: httpx.Client | None = None
+        self._http_lock = threading.Lock()
         self.db.seed_products_if_missing(SEED_PRODUCTS)
+
+    def _get_http_client(self) -> httpx.Client:
+        if self._external_http_client is not None:
+            return self._external_http_client
+        with self._http_lock:
+            if self._owned_http_client is None or self._owned_http_client.is_closed:
+                self._owned_http_client = httpx.Client(
+                    timeout=httpx.Timeout(connect=2.0, read=4.0, write=4.0, pool=4.0),
+                    limits=httpx.Limits(max_keepalive_connections=4, max_connections=8),
+                    headers={
+                        "User-Agent": (
+                            f"Koffein-Intake/{__version__} "
+                            "(+https://github.com/Sammywithh/Koffein-Intake)"
+                        )
+                    },
+                )
+            return self._owned_http_client
+
+    def close(self) -> None:
+        """Schließt den intern verwalteten HTTP-Connection-Pool sauber."""
+        with self._http_lock:
+            if self._owned_http_client is not None and not self._owned_http_client.is_closed:
+                self._owned_http_client.close()
+                self._owned_http_client = None
 
     def _find_best_cache_match(self, query: str) -> dict[str, Any] | None:
         exact = self.db.get_product_by_name(query)
@@ -807,11 +835,8 @@ class ProductLookupService:
             "page_size": 20,
         }
         try:
-            if self._http_client is not None:
-                resp = self._http_client.get(url, params=params, timeout=3.0)
-            else:
-                with httpx.Client(timeout=3.0) as client:
-                    resp = client.get(url, params=params)
+            client = self._get_http_client()
+            resp = client.get(url, params=params, timeout=3.5)
             if resp.status_code != 200:
                 return None
             payload = resp.json()
@@ -882,11 +907,8 @@ class ProductLookupService:
             "temperature": 0.1,
         }
         try:
-            if self._http_client is not None:
-                resp = self._http_client.post(api_url, json=body, headers=headers, timeout=5.0)
-            else:
-                with httpx.Client(timeout=5.0) as client:
-                    resp = client.post(api_url, json=body, headers=headers)
+            client = self._get_http_client()
+            resp = client.post(api_url, json=body, headers=headers, timeout=5.0)
             if resp.status_code != 200:
                 return None
             content = resp.json()["choices"][0]["message"]["content"]

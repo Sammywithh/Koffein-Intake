@@ -2,15 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
 import platform
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Any, AsyncIterator, Callable, Literal, Optional, TypeVar
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+T = TypeVar("T")
+
+
+async def _run_maybe_in_executor(fn: Callable[[], T]) -> T:
+    """Lagert blockierende Netzwerk-IO im Server-Event-Loop in einen Worker-Thread aus."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return fn()
+    return await loop.run_in_executor(None, fn)
 
 from koffein_intake import __version__
 from koffein_intake.database import (
@@ -134,11 +148,21 @@ def create_app(
     guest_store = GuestSessionStore()
     lookup_service = ProductLookupService(db=db, config=config, http_client=http_client)
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            lookup_service.close()
+            db.checkpoint()
+
     app = FastAPI(
         title="Koffein-Intake & Pharmakokinetik",
         version=__version__,
         description="Plattformunabhängige Anwendung zur Erfassung und Optimierung der Koffeineinnahme",
+        lifespan=lifespan,
     )
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     app.state.paths = paths
     app.state.db = db
     app.state.guest_store = guest_store
@@ -150,20 +174,37 @@ def create_app(
 
     def _resolve_profile_and_intakes(
         profile_id: int,
+        since_iso: str | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         if profile_id == GUEST_PROFILE_ID:
-            return guest_store.get_profile(), guest_store.list_intakes()
+            items = guest_store.list_intakes()
+            if since_iso:
+                items = [i for i in items if str(i.get("start_time_iso", "")) >= since_iso]
+            return guest_store.get_profile(), items
         profile = db.get_profile(profile_id)
         if profile is None:
             raise HTTPException(status_code=404, detail="Profil nicht gefunden.")
-        return profile, db.list_intakes(profile_id)
+        return profile, db.list_intakes(profile_id, since_iso=since_iso)
 
     @app.get("/")
     async def index() -> HTMLResponse:
         index_path = static_dir / "index.html"
         if not index_path.exists():
             raise HTTPException(status_code=404, detail="UI-Dateien nicht gefunden.")
-        return HTMLResponse(index_path.read_text(encoding="utf-8"))
+        return HTMLResponse(
+            index_path.read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/healthz")
+    async def healthz() -> JSONResponse:
+        db_ok = db.ping()
+        payload = {
+            "status": "ok" if db_ok else "degraded",
+            "database": "ok" if db_ok else "error",
+            "version": __version__,
+        }
+        return JSONResponse(status_code=200 if db_ok else 503, content=payload)
 
     @app.get("/api/status")
     async def get_status() -> dict[str, Any]:
@@ -294,11 +335,13 @@ def create_app(
     @app.post("/api/products/research")
     async def research_product(payload: ProductResearchPayload) -> dict[str, Any]:
         try:
-            return lookup_service.research_product(
-                query=payload.query,
-                save_to_cache=payload.save_to_cache,
-                allow_online=payload.allow_online,
-                force_refresh=payload.force_refresh,
+            return await _run_maybe_in_executor(
+                lambda: lookup_service.research_product(
+                    query=payload.query,
+                    save_to_cache=payload.save_to_cache,
+                    allow_online=payload.allow_online,
+                    force_refresh=payload.force_refresh,
+                )
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -311,8 +354,11 @@ def create_app(
     # Intakes
     # ------------------------------------------------------------------
     @app.get("/api/intakes")
-    async def list_intakes(profile_id: int = Query(...)) -> dict[str, Any]:
-        _, intakes = _resolve_profile_and_intakes(profile_id)
+    async def list_intakes(
+        profile_id: int = Query(...),
+        since_iso: Optional[str] = Query(default=None),
+    ) -> dict[str, Any]:
+        _, intakes = _resolve_profile_and_intakes(profile_id, since_iso=since_iso)
         return {"intakes": intakes}
 
     @app.post("/api/intakes")

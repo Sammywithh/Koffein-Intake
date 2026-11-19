@@ -1620,6 +1620,32 @@
     els.startTime.value = toLocalInputValue(new Date());
     updateProductUnitLabels();
 
+    let lastAutoRefreshAt = Date.now();
+    const runBackgroundRefresh = async () => {
+      if (
+        document.visibilityState !== "visible" ||
+        state.activeProfileId === null ||
+        state.optimizerData !== null ||
+        els.profileDialog?.open ||
+        els.guestSaveDialog?.open
+      ) {
+        return;
+      }
+      lastAutoRefreshAt = Date.now();
+      try {
+        await refreshProfileData();
+      } catch {
+        // Hintergrund-Aktualisierung still überspringen, falls Server kurz neu startet
+      }
+    };
+
+    window.setInterval(runBackgroundRefresh, 60000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && Date.now() - lastAutoRefreshAt > 30000) {
+        runBackgroundRefresh();
+      }
+    });
+
     try {
       await Promise.all([loadStatus(), loadProfiles(), loadProducts()]);
       const monster = state.products.find((p) => p.name === "Monster Energy") || state.products[0];
@@ -1627,6 +1653,7 @@
         applyProductToForm({ ...monster, cache_hit: true });
       }
       await refreshProfileData();
+      lastAutoRefreshAt = Date.now();
     } catch (err) {
       showToast(`Initialisierungsfehler: ${err.message}`);
     }
