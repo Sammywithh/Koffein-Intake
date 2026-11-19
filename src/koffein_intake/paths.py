@@ -51,15 +51,21 @@ def resolve_app_paths(
     """Löst Daten-, Datenbank- und Konfigurationspfade OS-agnostisch auf.
 
     Priorität:
-    1. ``custom_dir`` (z. B. für Tests oder explizites Datenverzeichnis)
-    2. ``portable=True`` oder ``KOFFEIN_PORTABLE=1`` oder Datei ``.portable`` im Projektordner
-    3. Standard-Nutzerverzeichnis via ``platformdirs.user_data_path``
+    1. ``custom_dir`` (z. B. ``--data-dir`` oder Tests)
+    2. Umgebungsvariable ``KOFFEIN_DATA_DIR`` (sofern ``portable`` nicht explizit ``True``)
+    3. ``portable=True`` oder ``KOFFEIN_PORTABLE=1`` oder Datei ``.portable`` im Projektordner
+    4. Standard-Nutzerverzeichnis via ``platformdirs.user_data_path``
        (Linux: ``~/.local/share/koffein-intake``, Windows: ``%LOCALAPPDATA%\\koffein-intake``)
     """
     root = Path(project_root).resolve() if project_root is not None else find_project_root()
 
+    env_data_dir = os.environ.get("KOFFEIN_DATA_DIR", "").strip()
+
     if custom_dir is not None:
         data_dir = Path(custom_dir).expanduser().resolve()
+        mode = "custom"
+    elif portable is not True and env_data_dir:
+        data_dir = Path(env_data_dir).expanduser().resolve()
         mode = "custom"
     else:
         if portable is None:
@@ -102,12 +108,22 @@ def load_config(paths: AppPaths) -> dict[str, Any]:
 
 
 def save_config(paths: AppPaths, cfg: dict[str, Any]) -> dict[str, Any]:
-    """Speichert die Konfiguration atomar und UTF-8-kodiert."""
+    """Speichert die Konfiguration atomar (Temp-Datei + fsync + os.replace) und UTF-8-kodiert."""
     merged = dict(DEFAULT_CONFIG)
     merged.update(cfg)
     paths.data_dir.mkdir(parents=True, exist_ok=True)
-    paths.config_path.write_text(
-        json.dumps(merged, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    payload = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+    tmp_path = paths.config_path.with_name(f".{paths.config_path.name}.{os.getpid()}.tmp")
+    try:
+        with tmp_path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, paths.config_path)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
     return merged

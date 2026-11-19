@@ -285,6 +285,30 @@ def _max_at_and_after_bedtime(
     return best
 
 
+def _filter_relevant_intakes(
+    intakes: list[dict[str, Any]],
+    window_start: datetime,
+    eff_t_half: float,
+) -> list[dict[str, Any]]:
+    """Filtert Einnahmen auf den pharmakokinetisch relevanten Lookback vor ``window_start``.
+
+    Nach ~10 Halbwertszeiten (mind. 72 h) sind < 0,1 % einer Dosis aktiv; ältere historische
+    Einträge bleiben in der Datenbank erhalten, verlangsamen aber keine Kurvenberechnung.
+    """
+    lookback_hours = max(72.0, math.ceil(10.0 * max(1.0, float(eff_t_half))))
+    cutoff = window_start - timedelta(hours=lookback_hours)
+    relevant: list[dict[str, Any]] = []
+    for item in intakes:
+        try:
+            start_dt = parse_iso_local(str(item["start_time_iso"]))
+        except (KeyError, ValueError):
+            continue
+        dur_min = max(0.0, float(item.get("duration_minutes", 0.0)))
+        if start_dt + timedelta(minutes=dur_min) >= cutoff:
+            relevant.append(item)
+    return relevant
+
+
 def generate_pk_series(
     intakes: list[dict[str, Any]],
     profile: dict[str, Any],
@@ -305,19 +329,21 @@ def generate_pk_series(
     bed_dt = bedtime or resolve_next_bedtime(str(profile.get("sleep_time", "23:00")), ref)
 
     day_start = ref.replace(hour=0, minute=0, second=0, microsecond=0)
-    intake_starts = [parse_iso_local(str(i["start_time_iso"])) for i in intakes]
-    if preview_intake is not None:
-        intake_starts.append(parse_iso_local(str(preview_intake["start_time_iso"])))
-
     if window_start is None:
-        earliest = min(intake_starts) if intake_starts else day_start
-        window_start = min(day_start, earliest.replace(minute=0, second=0, microsecond=0))
+        window_start = day_start
+
+    relevant_intakes = _filter_relevant_intakes(intakes, window_start, eff_t_half)
+    relevant_starts = [parse_iso_local(str(i["start_time_iso"])) for i in relevant_intakes]
+    if preview_intake is not None:
+        relevant_starts.append(parse_iso_local(str(preview_intake["start_time_iso"])))
+
     if window_end is None:
-        latest = max(intake_starts) if intake_starts else ref
+        latest = max(relevant_starts) if relevant_starts else ref
+        latest_capped = min(latest, ref + timedelta(days=2))
         window_end = max(
             day_start + timedelta(hours=28),
             bed_dt + timedelta(hours=4),
-            latest + timedelta(hours=12),
+            latest_capped + timedelta(hours=12),
         )
 
     step = max(1, int(step_minutes))
@@ -327,11 +353,13 @@ def generate_pk_series(
     preview_mg: list[float] = []
     preview_plasma_mg_l: list[float] = []
 
-    combined_for_preview = [*intakes, preview_intake] if preview_intake is not None else None
+    combined_for_preview = (
+        [*relevant_intakes, preview_intake] if preview_intake is not None else None
+    )
 
     cur = window_start
     while cur <= window_end:
-        val_mg = evaluate_total_caffeine(cur, intakes, ka, ke)
+        val_mg = evaluate_total_caffeine(cur, relevant_intakes, ka, ke)
         timestamps.append(cur.isoformat())
         active_mg.append(round(val_mg, 2))
         plasma_mg_l.append(round(val_mg / vd_l, 3))
@@ -343,16 +371,16 @@ def generate_pk_series(
 
         cur += timedelta(minutes=step)
 
-    current_mg = evaluate_total_caffeine(ref, intakes, ka, ke)
+    current_mg = evaluate_total_caffeine(ref, relevant_intakes, ka, ke)
     daily_peak_mg, daily_peak_dt = _find_peak_in_window(
-        intakes, window_start, window_end, ka, ke, coarse_minutes=step
+        relevant_intakes, window_start, window_end, ka, ke, coarse_minutes=step
     )
-    sleep_mg = evaluate_total_caffeine(bed_dt, intakes, ka, ke)
+    sleep_mg = evaluate_total_caffeine(bed_dt, relevant_intakes, ka, ke)
 
     next_day = day_start + timedelta(days=1)
     daily_total_dose_mg = sum(
         max(0.0, float(item.get("caffeine_mg", 0.0)))
-        for item in intakes
+        for item in relevant_intakes
         if day_start <= parse_iso_local(str(item["start_time_iso"])) < next_day
     )
     max_daily_dose_mg = max(25.0, float(profile.get("max_daily_dose_mg") or 400.0))
@@ -419,11 +447,14 @@ def optimize_drink_timing(
     )
 
     day_start = ref.replace(hour=0, minute=0, second=0, microsecond=0)
+    intakes = _filter_relevant_intakes(intakes, day_start, eff_t_half)
     if intakes:
-        earliest_ex = min(parse_iso_local(str(i["start_time_iso"])) for i in intakes)
         latest_ex = max(parse_iso_local(str(i["start_time_iso"])) for i in intakes)
-        search_start = min(day_start, earliest_ex)
-        horizon_end = max(ref + timedelta(hours=36), latest_ex + timedelta(hours=24))
+        search_start = day_start
+        horizon_end = max(
+            ref + timedelta(hours=36),
+            min(latest_ex, ref + timedelta(days=2)) + timedelta(hours=24),
+        )
     else:
         search_start = day_start
         horizon_end = ref + timedelta(hours=36)

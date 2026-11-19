@@ -150,6 +150,7 @@ class DatabaseManager:
         conn = sqlite3.connect(self.db_path, timeout=10.0)
         conn.row_factory = sqlite3.Row
         try:
+            conn.execute("PRAGMA busy_timeout = 10000;")
             conn.execute("PRAGMA foreign_keys = ON;")
             yield conn
             conn.commit()
@@ -159,8 +160,27 @@ class DatabaseManager:
         finally:
             conn.close()
 
+    def ping(self) -> bool:
+        """Prüft die Erreichbarkeit der SQLite-Datenbank (z. B. für /healthz)."""
+        try:
+            with self._lock, self._connect() as conn:
+                row = conn.execute("SELECT 1").fetchone()
+            return row is not None and int(row[0]) == 1
+        except sqlite3.Error:
+            return False
+
+    def checkpoint(self) -> None:
+        """Führt beim geordneten Herunterfahren einen passiven WAL-Checkpoint aus."""
+        try:
+            with self._lock, self._connect() as conn:
+                conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+        except sqlite3.Error:
+            pass
+
     def _init_schema(self, seed_default_profile: bool) -> None:
         with self._lock, self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA synchronous = NORMAL;")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS profiles (
@@ -563,16 +583,28 @@ class DatabaseManager:
     # ------------------------------------------------------------------
     # Intakes
     # ------------------------------------------------------------------
-    def list_intakes(self, profile_id: int) -> list[dict[str, Any]]:
+    def list_intakes(
+        self, profile_id: int, since_iso: str | None = None
+    ) -> list[dict[str, Any]]:
         with self._lock, self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT * FROM intakes
-                WHERE profile_id = ?
-                ORDER BY start_time_iso ASC, id ASC
-                """,
-                (profile_id,),
-            ).fetchall()
+            if since_iso:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM intakes
+                    WHERE profile_id = ? AND start_time_iso >= ?
+                    ORDER BY start_time_iso ASC, id ASC
+                    """,
+                    (profile_id, since_iso),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM intakes
+                    WHERE profile_id = ?
+                    ORDER BY start_time_iso ASC, id ASC
+                    """,
+                    (profile_id,),
+                ).fetchall()
         return [dict(row) for row in rows]
 
     def add_intake(self, profile_id: int, data: dict[str, Any]) -> dict[str, Any]:

@@ -160,3 +160,49 @@ def test_max_daily_dose_persistence_and_schema_migration(tmp_path: Path) -> None
     assert updated["max_daily_dose_mg"] == 300.0
     assert db.get_profile(profiles[0]["id"])["max_daily_dose_mg"] == 300.0
 
+
+def test_sqlite_wal_mode_ping_and_since_filter(tmp_path: Path) -> None:
+    import sqlite3
+
+    db = DatabaseManager(tmp_path / "wal_test.db", seed_default_profile=True)
+    assert db.ping() is True
+    db.checkpoint()
+
+    with sqlite3.connect(db.db_path) as conn:
+        mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+    assert str(mode).lower() == "wal"
+
+    pid = db.list_profiles()[0]["id"]
+    db.add_intake(
+        pid,
+        {
+            "product_name": "Alt",
+            "unit": "ml",
+            "standard_size": 250.0,
+            "consumed_amount": 250.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 80.0,
+            "start_time_iso": "2026-09-01T08:00:00",
+            "duration_minutes": 10.0,
+        },
+    )
+    db.add_intake(
+        pid,
+        {
+            "product_name": "Aktuell",
+            "unit": "ml",
+            "standard_size": 250.0,
+            "consumed_amount": 250.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 80.0,
+            "start_time_iso": "2026-11-19T08:00:00",
+            "duration_minutes": 10.0,
+        },
+    )
+
+    assert len(db.list_intakes(pid)) == 2
+    recent = db.list_intakes(pid, since_iso="2026-11-15T00:00:00")
+    assert len(recent) == 1
+    assert recent[0]["product_name"] == "Aktuell"
+
+

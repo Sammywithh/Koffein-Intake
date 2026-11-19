@@ -9,6 +9,7 @@ from koffein_intake.paths import load_config, resolve_app_paths, save_config
 
 def test_standard_mode_uses_platformdirs(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("KOFFEIN_PORTABLE", raising=False)
+    monkeypatch.delenv("KOFFEIN_DATA_DIR", raising=False)
     paths = resolve_app_paths(portable=False, project_root=tmp_path)
     assert paths.mode == "standard"
     assert isinstance(paths.data_dir, Path)
@@ -50,3 +51,18 @@ def test_config_load_and_save_roundtrip(tmp_path: Path) -> None:
     reloaded = load_config(paths)
     assert reloaded["enable_online_lookup"] is False
     assert reloaded["llm_model"] == "test-model"
+    # Keine temporären Dateien nach atomarem Schreiben zurücklassen
+    tmp_leftovers = list(paths.data_dir.glob("*.tmp"))
+    assert tmp_leftovers == []
+
+
+def test_env_data_dir_override(tmp_path: Path, monkeypatch) -> None:
+    server_dir = tmp_path / "var_lib_koffein"
+    monkeypatch.setenv("KOFFEIN_DATA_DIR", str(server_dir))
+    monkeypatch.delenv("KOFFEIN_PORTABLE", raising=False)
+
+    paths = resolve_app_paths(portable=None, project_root=tmp_path)
+    assert paths.mode == "custom"
+    assert paths.data_dir == server_dir.resolve()
+    assert paths.db_path == server_dir.resolve() / "koffein_intake.db"
+

@@ -227,3 +227,40 @@ def test_daily_dose_summary_calculation() -> None:
     assert abs(summary["daily_dose_percent"] - 106.7) < 0.2
     assert summary["daily_dose_exceeded"] is True
 
+
+def test_long_history_intakes_do_not_expand_plot_window_or_peak() -> None:
+    profile = _sample_profile()
+    intakes = [
+        # 60 Tage alte sehr hohe Einnahme darf Plot-Start und heutigen Tages-Peak nicht verzerren
+        {
+            "product_name": "Historischer Doppel-Monster",
+            "start_time_iso": "2026-09-15T09:00:00",
+            "duration_minutes": 10.0,
+            "caffeine_mg": 400.0,
+        },
+        # Späte Einnahme vom Vorabend (im Lookback) trägt um 00:00 noch messbar bei
+        {
+            "product_name": "Später Espresso",
+            "start_time_iso": "2026-11-13T22:30:00",
+            "duration_minutes": 0.0,
+            "caffeine_mg": 63.0,
+        },
+        # Heutige Einnahme
+        {
+            "product_name": "Filterkaffee",
+            "start_time_iso": "2026-11-14T09:00:00",
+            "duration_minutes": 15.0,
+            "caffeine_mg": 100.0,
+        },
+    ]
+    ref = datetime(2026, 11, 14, 11, 0, 0)
+    series = generate_pk_series(intakes=intakes, profile=profile, reference_time=ref)
+
+    assert series["window_start_iso"] == "2026-11-14T00:00:00"
+    assert len(series["timestamps"]) < 500
+    # Vorabend-Espresso wirkt um 00:00 Uhr noch nach (> 20 mg)
+    assert series["active_mg"][0] > 20.0
+    # Heutiger Peak stammt nicht von den 400 mg vor 60 Tagen
+    assert series["summary"]["daily_peak_mg"] < 150.0
+
+
