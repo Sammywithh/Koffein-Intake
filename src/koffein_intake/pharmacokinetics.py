@@ -9,7 +9,10 @@ from typing import Any
 
 def parse_iso_local(value: str) -> datetime:
     """Parst einen ISO-8601-Zeitstempel als lokale naive datetime."""
-    dt = datetime.fromisoformat(value.strip())
+    cleaned = str(value).strip()
+    if not cleaned:
+        raise ValueError("Leerer Zeitstempel.")
+    dt = datetime.fromisoformat(cleaned)
     if dt.tzinfo is not None:
         dt = dt.astimezone().replace(tzinfo=None)
     return dt
@@ -90,12 +93,19 @@ def evaluate_total_caffeine(
     """Superposition aller aktiven Einnahmen zum Zeitpunkt ``target_time`` in mg."""
     total = 0.0
     for intake in intakes:
-        start_dt = parse_iso_local(str(intake["start_time_iso"]))
+        try:
+            start_dt = parse_iso_local(str(intake["start_time_iso"]))
+            dur_min = float(intake.get("duration_minutes") or 0.0)
+            dose_mg = float(intake.get("caffeine_mg") or 0.0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(dur_min) and math.isfinite(dose_mg)):
+            continue
         total += intake_contribution_at(
             target_time=target_time,
             start_time=start_dt,
-            duration_minutes=float(intake.get("duration_minutes", 0.0)),
-            dose_mg=float(intake.get("caffeine_mg", 0.0)),
+            duration_minutes=dur_min,
+            dose_mg=dose_mg,
             ka=ka,
             ke=ke,
         )
@@ -231,11 +241,17 @@ def _max_after_start_with_candidate(
 
     # Falls spätere bestehende Einnahmen existieren, diese auch prüfen
     for item in existing_intakes:
-        ex_start = parse_iso_local(str(item["start_time_iso"]))
+        try:
+            ex_start = parse_iso_local(str(item["start_time_iso"]))
+            ex_dur = max(0.0, float(item.get("duration_minutes") or 0.0))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not math.isfinite(ex_dur):
+            ex_dur = 0.0
         if ex_start > peak_window_end:
             ex_check_end = min(
                 local_end,
-                ex_start + timedelta(minutes=float(item.get("duration_minutes", 0.0))) + timedelta(hours=3),
+                ex_start + timedelta(minutes=ex_dur) + timedelta(hours=3),
             )
             c2 = ex_start
             while c2 <= ex_check_end:

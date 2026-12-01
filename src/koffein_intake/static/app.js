@@ -37,8 +37,10 @@
     tabBtnHistory: document.getElementById("tab-btn-history"),
     tabBadgeToday: document.getElementById("tab-badge-today"),
     tabBadgeHistory: document.getElementById("tab-badge-history"),
+    btnMobileJumpIntake: document.getElementById("btn-mobile-jump-intake"),
     panelToday: document.getElementById("panel-today"),
     panelHistory: document.getElementById("panel-history"),
+    intakeFormSection: document.getElementById("intake-form-section"),
 
     kpiCurrentMg: document.getElementById("kpi-current-mg"),
     kpiCurrentPlasma: document.getElementById("kpi-current-plasma"),
@@ -174,6 +176,44 @@
     toastTimer = setTimeout(() => {
       els.statusToast.hidden = true;
     }, 3400);
+  }
+
+  function safeCssEscape(value) {
+    const str = String(value ?? "");
+    if (window.CSS && typeof window.CSS.escape === "function") {
+      return window.CSS.escape(str);
+    }
+    return str.replace(/[^a-zA-Z0-9_-]/g, "\\$&");
+  }
+
+  function safeMatches(el, selector) {
+    if (!el || typeof el.matches !== "function") return false;
+    try {
+      return el.matches(selector);
+    } catch {
+      return false;
+    }
+  }
+
+  function openModalSafe(dialog) {
+    if (!dialog) return;
+    if (dialog.hasAttribute("data-closing")) {
+      dialog.removeAttribute("data-closing");
+      if (dialog.open) {
+        try {
+          dialog.close();
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (!dialog.open) {
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.setAttribute("open", "");
+      }
+    }
   }
 
   async function apiFetch(url, options = {}) {
@@ -471,9 +511,9 @@
     els.optDurPreview.textContent = `${Number(els.durationMinutes.value || 0)} Min.`;
 
     if (els.intakeDailyPreview) {
-      const selectedDay = (els.startTime.value || toLocalInputValue(new Date())).slice(0, 10);
+      const selectedDay = getLocalDateKey(els.startTime.value || new Date());
       const existingOnDay = (state.intakes || [])
-        .filter((item) => String(item.start_time_iso || "").slice(0, 10) === selectedDay)
+        .filter((item) => getLocalDateKey(item.start_time_iso) === selectedDay)
         .reduce((acc, item) => acc + Math.max(0, Number(item.caffeine_mg || 0)), 0);
       const maxDaily = Math.max(25, Number(getActiveProfile()?.max_daily_dose_mg ?? 400));
       const projected = existingOnDay + doseMg;
@@ -669,23 +709,35 @@
     const tr = document.createElement("tr");
 
     const tdName = document.createElement("td");
+    tdName.className = "cell-product";
+    tdName.dataset.label = "Produkt";
     tdName.textContent = item.product_name;
 
     const tdAmount = document.createElement("td");
+    tdAmount.className = "cell-amount";
+    tdAmount.dataset.label = "Menge";
     tdAmount.textContent = `${item.consumed_amount} ${unitLabel(item.unit)} (${Math.round(item.consumed_percent)} %)`;
 
     const tdCaff = document.createElement("td");
+    tdCaff.className = "cell-caffeine";
+    tdCaff.dataset.label = "Koffein";
     tdCaff.textContent = `${Number(item.caffeine_mg).toFixed(1)} mg`;
 
     const tdStart = document.createElement("td");
+    tdStart.className = "cell-start";
+    tdStart.dataset.label = "Startzeit";
     tdStart.textContent = showDateWithTime
       ? formatDateTimeShort(item.start_time_iso)
       : `${formatTimeShort(item.start_time_iso)} Uhr`;
 
     const tdDur = document.createElement("td");
+    tdDur.className = "cell-duration";
+    tdDur.dataset.label = "Dauer";
     tdDur.textContent = `${Math.round(item.duration_minutes)} Min.`;
 
     const tdAct = document.createElement("td");
+    tdAct.className = "cell-actions";
+    tdAct.dataset.label = "Aktion";
     const actGroup = document.createElement("div");
     actGroup.className = "table-actions";
 
@@ -962,7 +1014,7 @@
       `Start: ${formatDateTimeShort(item.start_time_iso)} Uhr · Dauer: ${Math.round(item.duration_minutes)} Min.`;
 
     els.deleteIntakeSummary.append(title, line1, line2);
-    els.deleteIntakeDialog.showModal();
+    openModalSafe(els.deleteIntakeDialog);
   }
 
   async function handleConfirmDeleteIntake(event) {
@@ -1040,7 +1092,7 @@
 
     updateEditUnitLabel();
     syncEditPctButtons((amount / stdSize) * 100);
-    els.editIntakeDialog.showModal();
+    openModalSafe(els.editIntakeDialog);
   }
 
   async function handleUpdateIntake(event) {
@@ -1237,13 +1289,17 @@
     const sleepTargetMg = Number(els.optSleepTarget.value || prof?.sleep_threshold_mg || 40);
     const dailyPeakMg = Number(summary.daily_peak_mg || 0);
 
-    const maxSeries = Math.max(
-      100,
-      sleepTargetMg * 1.2,
-      dailyPeakMg * 1.15,
-      ...active,
-      ...(hasPreview ? preview : [0])
-    );
+    let maxSeries = Math.max(100, sleepTargetMg * 1.2, dailyPeakMg * 1.15);
+    for (let i = 0; i < active.length; i++) {
+      const v = Number(active[i]);
+      if (Number.isFinite(v) && v > maxSeries) maxSeries = v;
+    }
+    if (hasPreview) {
+      for (let i = 0; i < preview.length; i++) {
+        const v = Number(preview[i]);
+        if (Number.isFinite(v) && v > maxSeries) maxSeries = v;
+      }
+    }
     const yMaxMg = Math.ceil(maxSeries / 25) * 25;
     const yMaxPlasma = yMaxMg / vd;
 
@@ -1353,11 +1409,11 @@
       ctx.restore();
     }
 
-    // Vertical Markers: Now & Bedtime
-    function drawVerticalMarker(isoStr, label, strokeColor) {
-      if (!isoStr) return;
+    // Vertical Markers: Now & Bedtime (mit Kollisionsschutz auf schmalen Displays)
+    function drawVerticalMarker(isoStr, label, strokeColor, avoidRange = null) {
+      if (!isoStr) return null;
       const tMs = new Date(isoStr).getTime();
-      if (tMs < minMs || tMs > maxMs) return;
+      if (Number.isNaN(tMs) || tMs < minMs || tMs > maxMs) return null;
       const frac = (tMs - minMs) / Math.max(1, maxMs - minMs);
       const x = pad.left + frac * plotW;
       ctx.save();
@@ -1368,20 +1424,38 @@
       ctx.moveTo(x, pad.top);
       ctx.lineTo(x, pad.top + plotH);
       ctx.stroke();
-      ctx.fillStyle = strokeColor;
-      ctx.textAlign = "center";
+
       const labelText = isCompact && label === "Schlafenszeit" ? "Schlaf" : label;
       const labelW = ctx.measureText(labelText).width;
       const labelX = Math.max(
         pad.left + labelW / 2 + 2,
         Math.min(pad.left + plotW - labelW / 2 - 4, x)
       );
-      ctx.fillText(labelText, labelX, pad.top - 8);
+      const bounds = { left: labelX - labelW / 2, right: labelX + labelW / 2 };
+      const collides =
+        avoidRange !== null &&
+        bounds.left <= avoidRange.right + 6 &&
+        bounds.right >= avoidRange.left - 6;
+
+      ctx.textAlign = "center";
+      if (collides) {
+        const pillPadX = 4;
+        const pillH = 14;
+        const pillY = pad.top + 3;
+        ctx.fillStyle = colors.surface;
+        ctx.fillRect(bounds.left - pillPadX, pillY, labelW + pillPadX * 2, pillH);
+        ctx.fillStyle = strokeColor;
+        ctx.fillText(labelText, labelX, pillY + 11);
+      } else {
+        ctx.fillStyle = strokeColor;
+        ctx.fillText(labelText, labelX, pad.top - 8);
+      }
       ctx.restore();
+      return bounds;
     }
 
-    drawVerticalMarker(curve.reference_time_iso, "Jetzt", colors.text);
-    drawVerticalMarker(summary.sleep_time_iso, "Schlafenszeit", colors.ok);
+    const nowBounds = drawVerticalMarker(curve.reference_time_iso, "Jetzt", colors.text);
+    drawVerticalMarker(summary.sleep_time_iso, "Schlafenszeit", colors.ok, nowBounds);
 
     // Preview Curve (Dashed)
     if (hasPreview) {
@@ -1482,10 +1556,16 @@
     els.chartReadout.textContent = text;
     els.tooltip.textContent = text;
     els.tooltip.hidden = false;
+    els.tooltip.style.left = "8px";
+    els.tooltip.style.top = "8px";
 
-    const tipX = Math.min(geom.cssWidth - 260, Math.max(12, relX + 12));
-    els.tooltip.style.left = `${tipX}px`;
-    els.tooltip.style.top = "12px";
+    const tipW = els.tooltip.offsetWidth || 200;
+    const maxLeft = Math.max(8, geom.cssWidth - tipW - 8);
+    const preferredLeft =
+      relX + 12 + tipW <= geom.cssWidth - 8 ? relX + 12 : relX - tipW - 12;
+    const tipX = Math.min(maxLeft, Math.max(8, preferredLeft));
+    els.tooltip.style.left = `${Math.round(tipX)}px`;
+    els.tooltip.style.top = "8px";
   }
 
   // ------------------------------------------------------------------
@@ -1534,7 +1614,7 @@
       els.btnDeleteProfile.hidden = prof.id === GUEST_ID || state.profiles.length <= 1;
     }
 
-    els.profileDialog.showModal();
+    openModalSafe(els.profileDialog);
   }
 
   async function handleSaveProfile(event) {
@@ -1612,7 +1692,10 @@
     if (!dialog?.open) return;
     if (!supportsTopLayerExit()) {
       dialog.setAttribute("data-closing", "");
-      const animations = dialog.getAnimations({ subtree: true });
+      const animations =
+        typeof dialog.getAnimations === "function"
+          ? dialog.getAnimations({ subtree: true })
+          : [];
       if (animations.length > 0) {
         await Promise.race([
           Promise.allSettled(animations.map((a) => a.finished)),
@@ -1622,7 +1705,9 @@
       if (!dialog.hasAttribute("data-closing")) return;
       dialog.removeAttribute("data-closing");
     }
-    dialog.close();
+    if (dialog.open) {
+      dialog.close();
+    }
   }
 
   function initHelpPopovers() {
@@ -1647,7 +1732,8 @@
         .trim();
     };
 
-    const isPopoverOpen = (pop) => pop.matches(":popover-open, .\\:popover-open");
+    const isPopoverOpen = (pop) =>
+      safeMatches(pop, ":popover-open") || pop.classList.contains(":popover-open");
 
     const positionPopoverFallback = (trigger, pop) => {
       pop.setAttribute("data-anchored-fallback", "true");
@@ -1820,7 +1906,7 @@
             target instanceof HTMLElement &&
             target.getAttribute("popover") === "hint" &&
             target.id &&
-            document.querySelector(`[popovertarget="${CSS.escape(target.id)}"]`)
+            document.querySelector(`[popovertarget="${safeCssEscape(target.id)}"]`)
           ) {
             target.setAttribute("popover", "auto");
           }
@@ -1838,7 +1924,7 @@
 
         const isOpen = event.newState === "open";
         document
-          .querySelectorAll(`[interestfor="${CSS.escape(pop.id)}"]`)
+          .querySelectorAll(`[interestfor="${safeCssEscape(pop.id)}"]`)
           .forEach((tr) => {
             if (ownedTriggers.has(tr)) {
               tr.setAttribute("aria-expanded", String(isOpen));
@@ -1850,7 +1936,7 @@
         if (isOpen) {
           const srcTrigger =
             lastSourceTrigger.get(pop) ||
-            document.querySelector(`[interestfor="${CSS.escape(pop.id)}"]`);
+            document.querySelector(`[interestfor="${safeCssEscape(pop.id)}"]`);
           if (srcTrigger) {
             if (!supportsAnchorPos) {
               positionPopoverFallback(srcTrigger, pop);
@@ -1889,7 +1975,7 @@
         if (!isPopoverOpen(pop)) return;
         const tr =
           lastSourceTrigger.get(pop) ||
-          document.querySelector(`[interestfor="${CSS.escape(pop.id)}"]`);
+          document.querySelector(`[interestfor="${safeCssEscape(pop.id)}"]`);
         if (tr) positionPopoverFallback(tr, pop);
       });
     };
@@ -1929,15 +2015,24 @@
       }
     }
 
-    const syncAria = (el) => {
-      if (!el.matches?.("input, select")) return;
-      const invalid = el.matches(":user-invalid");
+    const syncAria = (el, markTouched = false) => {
+      if (!safeMatches(el, "input, select")) return;
+      if (markTouched) el.dataset.touched = "1";
+      let invalid = false;
+      try {
+        invalid = el.matches(":user-invalid");
+      } catch {
+        invalid = Boolean(el.dataset.touched === "1" && el.validity && !el.validity.valid);
+        el.classList.toggle("user-invalid-fallback", invalid);
+      }
       el.setAttribute("aria-invalid", invalid ? "true" : "false");
     };
     document.querySelectorAll("input, select").forEach((el) => el.setAttribute("aria-invalid", "false"));
-    document.addEventListener("blur", (e) => syncAria(e.target), true);
+    document.addEventListener("blur", (e) => syncAria(e.target, true), true);
     document.addEventListener("input", (e) => {
-      if (e.target.hasAttribute("aria-invalid")) syncAria(e.target);
+      if (e.target instanceof Element && e.target.hasAttribute("aria-invalid")) {
+        syncAria(e.target, false);
+      }
     });
   }
 
@@ -1961,7 +2056,11 @@
           showToast(`Standardprofil konnte nicht gemerkt werden: ${err.message}`);
         }
       }
-      await refreshProfileData();
+      try {
+        await refreshProfileData();
+      } catch (err) {
+        showToast(`Daten konnten nicht geladen werden: ${err.message}`);
+      }
     });
 
     els.btnGuestMode.addEventListener("click", async () => {
@@ -1970,24 +2069,35 @@
       els.optimizerResults.hidden = true;
       renderProfileSelect();
       syncOptimizerDefaultsFromProfile();
-      await refreshProfileData();
-      showToast("Gastmodus aktiv (Daten werden nicht in SQLite gespeichert).");
+      try {
+        await refreshProfileData();
+        showToast("Gastmodus aktiv (Daten werden nicht in SQLite gespeichert).");
+      } catch (err) {
+        showToast(`Gastmodus konnte nicht geladen werden: ${err.message}`);
+      }
     });
 
     els.btnResetGuest.addEventListener("click", async () => {
-      const resp = await apiFetch("/api/guest/reset", { method: "POST" });
-      state.guestProfile = resp.guest;
-      state.optimizerData = null;
-      els.optimizerResults.hidden = true;
-      renderProfileSelect();
-      syncOptimizerDefaultsFromProfile();
-      await refreshProfileData();
-      showToast("Gastmodus zurückgesetzt.");
+      els.btnResetGuest.disabled = true;
+      try {
+        const resp = await apiFetch("/api/guest/reset", { method: "POST" });
+        state.guestProfile = resp.guest;
+        state.optimizerData = null;
+        els.optimizerResults.hidden = true;
+        renderProfileSelect();
+        syncOptimizerDefaultsFromProfile();
+        await refreshProfileData();
+        showToast("Gastmodus zurückgesetzt.");
+      } catch (err) {
+        showToast(`Zurücksetzen fehlgeschlagen: ${err.message}`);
+      } finally {
+        els.btnResetGuest.disabled = false;
+      }
     });
 
     els.btnSaveGuest.addEventListener("click", () => {
       els.guestProfileName.value = "Mein Profil";
-      els.guestSaveDialog.showModal();
+      openModalSafe(els.guestSaveDialog);
       els.guestProfileName.select();
     });
 
@@ -2035,6 +2145,21 @@
           }
         });
       }
+    }
+
+    if (els.btnMobileJumpIntake && els.intakeFormSection) {
+      els.btnMobileJumpIntake.addEventListener("click", () => {
+        if (state.activeTab !== "today") {
+          switchTab("today");
+        }
+        const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        requestAnimationFrame(() => {
+          els.intakeFormSection.scrollIntoView({
+            behavior: reduceMotion ? "auto" : "smooth",
+            block: "start",
+          });
+        });
+      });
     }
 
     if (els.intakesHistoryHint) {
@@ -2201,17 +2326,29 @@
     els.btnApplyRecommended.addEventListener("click", () => {
       const iso = els.btnApplyRecommended.dataset.startIso;
       if (!iso) return;
-      els.startTime.value = iso.slice(0, 16);
+      const dt = new Date(iso);
+      els.startTime.value = !Number.isNaN(dt.getTime()) ? toLocalInputValue(dt) : iso.slice(0, 16);
+      recomputeConsumedCaffeine();
       showToast(`Empfohlener Zeitpunkt ${formatTimeShort(iso)} Uhr übernommen.`);
     });
 
+    els.canvas.addEventListener("pointerdown", handleCanvasMove);
     els.canvas.addEventListener("pointermove", handleCanvasMove);
-    els.canvas.addEventListener("pointerleave", () => {
+    els.canvas.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "touch") return;
       els.tooltip.hidden = true;
       drawChart(null);
     });
+    document.addEventListener("pointerdown", (event) => {
+      if (els.tooltip.hidden) return;
+      if (!(event.target instanceof Node) || !els.canvas.parentElement?.contains(event.target)) {
+        els.tooltip.hidden = true;
+        drawChart(null);
+      }
+    });
     window.addEventListener("resize", () => drawChart(null));
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    const darkMq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    darkMq?.addEventListener?.("change", () => {
       drawChart(null);
     });
   }

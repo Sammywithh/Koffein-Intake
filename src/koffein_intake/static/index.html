@@ -2,12 +2,20 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfbf8">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1d1b18">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Koffein-Intake">
   <meta name="text-scale" content="scale">
   <title>Koffein-Intake — Pharmakokinetik &amp; Optimierung</title>
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
   <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" href="/static/logo.svg">
+  <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -58,30 +66,35 @@
 
   <main class="dashboard">
     <!-- Haupt-Ansichtsumschalter: Heute vs. Vergangene Tage -->
-    <div class="view-tabs" role="tablist" aria-label="Ansicht wählen">
-      <button
-        type="button"
-        role="tab"
-        id="tab-btn-today"
-        class="view-tab is-active"
-        aria-selected="true"
-        aria-controls="panel-today"
-        tabindex="0"
-      >
-        <span>Heute · Dashboard</span>
-        <span class="tab-badge" id="tab-badge-today">0</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        id="tab-btn-history"
-        class="view-tab"
-        aria-selected="false"
-        aria-controls="panel-history"
-        tabindex="-1"
-      >
-        <span>Verlauf &amp; Historie</span>
-        <span class="tab-badge" id="tab-badge-history">0 Tage</span>
+    <div class="topbar-nav">
+      <div class="view-tabs" role="tablist" aria-label="Ansicht wählen">
+        <button
+          type="button"
+          role="tab"
+          id="tab-btn-today"
+          class="view-tab is-active"
+          aria-selected="true"
+          aria-controls="panel-today"
+          tabindex="0"
+        >
+          <span>Heute · Dashboard</span>
+          <span class="tab-badge" id="tab-badge-today">0</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-btn-history"
+          class="view-tab"
+          aria-selected="false"
+          aria-controls="panel-history"
+          tabindex="-1"
+        >
+          <span>Verlauf &amp; Historie</span>
+          <span class="tab-badge" id="tab-badge-history">0 Tage</span>
+        </button>
+      </div>
+      <button type="button" id="btn-mobile-jump-intake" class="btn btn-primary mobile-jump-btn">
+        + Einnahme erfassen
       </button>
     </div>
 
@@ -248,7 +261,7 @@
             <div id="chart-tooltip" class="chart-tooltip" hidden></div>
           </div>
           <p class="chart-hint" id="chart-readout">
-            Mauszeiger über die Kurve bewegen, um exakte Zeitwerte abzulesen.
+            Kurve antippen oder darüberfahren, um exakte Zeitwerte abzulesen.
           </p>
         </section>
 
@@ -284,7 +297,7 @@
 
       <!-- Rechte Steuerkonsole: Produkterfassung & Optimierungs-Rechner -->
       <aside class="column-side" aria-label="Erfassung und Berechnung">
-        <section class="panel" aria-labelledby="intake-form-heading">
+        <section class="panel" id="intake-form-section" aria-labelledby="intake-form-heading">
           <div class="panel-header compact">
             <span class="step-index" aria-hidden="true">01</span>
             <h2 id="intake-form-heading">Produkt &amp; Einnahme</h2>

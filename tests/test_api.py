@@ -491,4 +491,127 @@ def test_intake_edit_endpoint_logo_and_history_ui(tmp_path: Path) -> None:
     assert guest_upd.json()["duration_minutes"] == 30.0
 
 
+def test_runtime_validation_and_mobile_assets(tmp_path: Path) -> None:
+    import re
+
+    app = create_app(custom_dir=tmp_path / "runtime_mobile_test")
+    client = ASGITestClient(app)
+    pid = client.get("/api/profiles").json()["profiles"][0]["id"]
+
+    # 1. Ungültige ISO-Zeitstempel liefern sauber 400 statt 500
+    bad_curve = client.get(
+        "/api/pharmacokinetics/curve",
+        params={"profile_id": pid, "reference_time_iso": "kein-datum"},
+    )
+    assert bad_curve.status_code == 400
+
+    bad_opt_ref = client.post(
+        "/api/pharmacokinetics/optimize",
+        json={
+            "profile_id": pid,
+            "candidate_dose_mg": 80.0,
+            "reference_time_iso": "ungueltig",
+        },
+    )
+    assert bad_opt_ref.status_code == 400
+
+    bad_opt_bed = client.post(
+        "/api/pharmacokinetics/optimize",
+        json={
+            "profile_id": pid,
+            "candidate_dose_mg": 80.0,
+            "bedtime_iso": "2026-99-99T99:99:00",
+        },
+    )
+    assert bad_opt_bed.status_code == 400
+
+    bad_since = client.get(
+        "/api/intakes",
+        params={"profile_id": pid, "since_iso": "not-an-iso"},
+    )
+    assert bad_since.status_code == 400
+
+    # 2. Ungültige sleep_time-Formate liefern sauber 422
+    for invalid_sleep in ("25:99", "invalid", "23:60", ""):
+        r_create = client.post(
+            "/api/profiles",
+            json={"name": "Testprofil", "sleep_time": invalid_sleep},
+        )
+        assert r_create.status_code == 422
+
+        r_update = client.put(
+            f"/api/profiles/{pid}",
+            json={"sleep_time": invalid_sleep},
+        )
+        assert r_update.status_code == 422
+
+        r_opt_sleep = client.post(
+            "/api/pharmacokinetics/optimize",
+            json={
+                "profile_id": pid,
+                "candidate_dose_mg": 80.0,
+                "sleep_time": invalid_sleep,
+            },
+        )
+        assert r_opt_sleep.status_code == 422
+
+    # 3. Reine Leerzeichen-Strings werden als ungültig abgewiesen (422)
+    assert client.post("/api/profiles", json={"name": "   "}).status_code == 422
+    assert (
+        client.post(
+            "/api/products",
+            json={"name": "   ", "unit": "ml", "standard_size": 250.0, "caffeine_per_100": 32.0},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/products/research",
+            json={"query": "   ", "allow_online": False},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/intakes",
+            json={
+                "profile_id": pid,
+                "product_name": "   ",
+                "unit": "ml",
+                "standard_size": 250.0,
+                "consumed_amount": 250.0,
+                "consumed_percent": 100.0,
+                "caffeine_mg": 80.0,
+                "start_time_iso": "2026-11-20T09:00:00",
+                "duration_minutes": 10.0,
+            },
+        ).status_code
+        == 422
+    )
+
+    # 4. Mobile-/PWA-Assets & HTML-Integrität prüfen
+    static_dir = Path(__file__).resolve().parents[1] / "src" / "koffein_intake" / "static"
+    manifest_path = static_dir / "manifest.webmanifest"
+    assert manifest_path.exists()
+    manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest_data["short_name"] == "Koffein-Intake"
+    assert manifest_data["display"] == "standalone"
+
+    html = client.get("/").text
+    assert "viewport-fit=cover" in html
+    assert "/static/manifest.webmanifest" in html
+    assert 'name="theme-color"' in html
+    assert 'rel="apple-touch-icon"' in html
+    assert 'id="btn-mobile-jump-intake"' in html
+    assert 'id="intake-form-section"' in html
+
+    # 5. Alle document.getElementById("...") Referenzen in app.js müssen in index.html existieren
+    js_text = (static_dir / "app.js").read_text(encoding="utf-8")
+    js_ids = set(re.findall(r'document\.getElementById\("([^"]+)"\)', js_text))
+    html_ids = set(re.findall(r'\bid="([^"]+)"', html))
+    missing_ids = js_ids - html_ids
+    assert not missing_ids, f"Fehlende DOM-IDs in index.html: {sorted(missing_ids)}"
+
+
+
 

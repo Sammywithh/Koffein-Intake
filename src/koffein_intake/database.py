@@ -488,6 +488,8 @@ class DatabaseManager:
     def upsert_product(self, data: dict[str, Any]) -> dict[str, Any]:
         name = str(data["name"]).strip()
         norm = normalize_product_name(name)
+        if not norm:
+            raise ValueError("Produktname darf nicht leer sein.")
         unit = str(data.get("unit", "ml"))
         standard_size = max(0.01, float(data.get("standard_size", 250.0)))
 

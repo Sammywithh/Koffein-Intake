@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import platform
+import re
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Literal, Optional, TypeVar
 
@@ -13,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 T = TypeVar("T")
 
@@ -42,93 +44,137 @@ from koffein_intake.pharmacokinetics import (
 from koffein_intake.product_lookup import ProductLookupService
 
 
-class ProfilePayload(BaseModel):
+SLEEP_TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+
+def _validate_sleep_time(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    if not SLEEP_TIME_RE.match(value):
+        raise ValueError("Ungültiges Uhrzeitformat (HH:MM erwartet).")
+    return value
+
+
+def _parse_iso_or_400(value: str, field_name: str = "Zeitstempel") -> datetime:
+    try:
+        return parse_iso_local(value)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Ungültiges Zeitformat für {field_name} (ISO-8601 erwartet).",
+        ) from exc
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class ProfilePayload(_StrictModel):
     name: str = Field(min_length=1, max_length=100)
     gender: Literal["m", "w", "d"] = "d"
-    weight_kg: float = Field(default=75.0, ge=25.0, le=300.0)
-    height_cm: float = Field(default=175.0, ge=100.0, le=250.0)
+    weight_kg: float = Field(default=75.0, ge=25.0, le=300.0, allow_inf_nan=False)
+    height_cm: float = Field(default=175.0, ge=100.0, le=250.0, allow_inf_nan=False)
     age: int = Field(default=30, ge=10, le=120)
-    base_half_life_h: float = Field(default=4.5, ge=1.0, le=16.0)
+    base_half_life_h: float = Field(default=4.5, ge=1.0, le=16.0, allow_inf_nan=False)
     is_smoker: bool = False
     oral_contraceptives: bool = False
     habituation: Literal["low", "medium", "high"] = "low"
-    custom_half_life_h: Optional[float] = Field(default=None, ge=1.0, le=16.0)
-    absorption_ka_per_h: float = Field(default=3.0, ge=0.2, le=15.0)
+    custom_half_life_h: Optional[float] = Field(default=None, ge=1.0, le=16.0, allow_inf_nan=False)
+    absorption_ka_per_h: float = Field(default=3.0, ge=0.2, le=15.0, allow_inf_nan=False)
     sleep_time: str = "23:00"
-    sleep_threshold_mg: float = Field(default=40.0, ge=0.0, le=500.0)
-    max_daily_dose_mg: float = Field(default=400.0, ge=25.0, le=2000.0)
+    sleep_threshold_mg: float = Field(default=40.0, ge=0.0, le=500.0, allow_inf_nan=False)
+    max_daily_dose_mg: float = Field(default=400.0, ge=25.0, le=2000.0, allow_inf_nan=False)
+
+    @field_validator("sleep_time")
+    @classmethod
+    def check_sleep_time(cls, value: str) -> str:
+        validated = _validate_sleep_time(value)
+        assert validated is not None
+        return validated
 
 
-class ProfileUpdatePayload(BaseModel):
+class ProfileUpdatePayload(_StrictModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     gender: Optional[Literal["m", "w", "d"]] = None
-    weight_kg: Optional[float] = Field(default=None, ge=25.0, le=300.0)
-    height_cm: Optional[float] = Field(default=None, ge=100.0, le=250.0)
+    weight_kg: Optional[float] = Field(default=None, ge=25.0, le=300.0, allow_inf_nan=False)
+    height_cm: Optional[float] = Field(default=None, ge=100.0, le=250.0, allow_inf_nan=False)
     age: Optional[int] = Field(default=None, ge=10, le=120)
-    base_half_life_h: Optional[float] = Field(default=None, ge=1.0, le=16.0)
+    base_half_life_h: Optional[float] = Field(default=None, ge=1.0, le=16.0, allow_inf_nan=False)
     is_smoker: Optional[bool] = None
     oral_contraceptives: Optional[bool] = None
     habituation: Optional[Literal["low", "medium", "high"]] = None
-    custom_half_life_h: Optional[float] = Field(default=None, ge=1.0, le=16.0)
+    custom_half_life_h: Optional[float] = Field(default=None, ge=1.0, le=16.0, allow_inf_nan=False)
     clear_custom_half_life: bool = False
-    absorption_ka_per_h: Optional[float] = Field(default=None, ge=0.2, le=15.0)
+    absorption_ka_per_h: Optional[float] = Field(default=None, ge=0.2, le=15.0, allow_inf_nan=False)
     sleep_time: Optional[str] = None
-    sleep_threshold_mg: Optional[float] = Field(default=None, ge=0.0, le=500.0)
-    max_daily_dose_mg: Optional[float] = Field(default=None, ge=25.0, le=2000.0)
+    sleep_threshold_mg: Optional[float] = Field(default=None, ge=0.0, le=500.0, allow_inf_nan=False)
+    max_daily_dose_mg: Optional[float] = Field(default=None, ge=25.0, le=2000.0, allow_inf_nan=False)
+
+    @field_validator("sleep_time")
+    @classmethod
+    def check_sleep_time(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_sleep_time(value)
 
 
-class ActiveProfilePayload(BaseModel):
+class ActiveProfilePayload(_StrictModel):
     profile_id: int
 
 
-class GuestSavePayload(BaseModel):
+class GuestSavePayload(_StrictModel):
     profile_name: Optional[str] = None
 
 
-class ProductResearchPayload(BaseModel):
+class ProductResearchPayload(_StrictModel):
     query: str = Field(min_length=1, max_length=160)
     save_to_cache: bool = True
     allow_online: Optional[bool] = None
     force_refresh: bool = False
 
 
-class ProductUpsertPayload(BaseModel):
+class ProductUpsertPayload(_StrictModel):
     name: str = Field(min_length=1, max_length=160)
     category: str = "Getränk"
     unit: Literal["ml", "g", "piece"] = "ml"
-    standard_size: float = Field(gt=0.0, le=10000.0)
-    caffeine_per_100: Optional[float] = Field(default=None, ge=0.0)
-    caffeine_per_standard_unit: Optional[float] = Field(default=None, ge=0.0)
+    standard_size: float = Field(gt=0.0, le=10000.0, allow_inf_nan=False)
+    caffeine_per_100: Optional[float] = Field(default=None, ge=0.0, le=100000.0, allow_inf_nan=False)
+    caffeine_per_standard_unit: Optional[float] = Field(
+        default=None, ge=0.0, le=100000.0, allow_inf_nan=False
+    )
     source: str = "manual"
     notes: str = ""
 
 
-class IntakePayload(BaseModel):
+class IntakePayload(_StrictModel):
     profile_id: int
     product_id: Optional[int] = None
     product_name: str = Field(min_length=1, max_length=160)
     unit: Literal["ml", "g", "piece"] = "ml"
-    standard_size: float = Field(gt=0.0)
-    consumed_amount: float = Field(gt=0.0)
-    consumed_percent: float = Field(gt=0.0)
-    caffeine_mg: float = Field(ge=0.0)
-    start_time_iso: str
-    duration_minutes: float = Field(default=0.0, ge=0.0, le=600.0)
+    standard_size: float = Field(gt=0.0, le=100000.0, allow_inf_nan=False)
+    consumed_amount: float = Field(gt=0.0, le=100000.0, allow_inf_nan=False)
+    consumed_percent: float = Field(gt=0.0, le=10000.0, allow_inf_nan=False)
+    caffeine_mg: float = Field(ge=0.0, le=10000.0, allow_inf_nan=False)
+    start_time_iso: str = Field(min_length=1, max_length=64)
+    duration_minutes: float = Field(default=0.0, ge=0.0, le=600.0, allow_inf_nan=False)
     notes: str = ""
 
 
-class OptimizePayload(BaseModel):
+class OptimizePayload(_StrictModel):
     profile_id: int
-    candidate_dose_mg: float = Field(ge=0.0, le=2000.0)
-    candidate_duration_minutes: float = Field(default=0.0, ge=0.0, le=600.0)
+    candidate_dose_mg: float = Field(ge=0.0, le=2000.0, allow_inf_nan=False)
+    candidate_duration_minutes: float = Field(default=0.0, ge=0.0, le=600.0, allow_inf_nan=False)
     reference_time_iso: Optional[str] = None
     bedtime_iso: Optional[str] = None
     sleep_time: Optional[str] = None
-    sleep_target_mg: Optional[float] = Field(default=None, ge=0.0, le=1000.0)
-    peak_margin_mg: float = Field(default=0.5, ge=0.0, le=100.0)
+    sleep_target_mg: Optional[float] = Field(default=None, ge=0.0, le=1000.0, allow_inf_nan=False)
+    peak_margin_mg: float = Field(default=0.5, ge=0.0, le=100.0, allow_inf_nan=False)
+
+    @field_validator("sleep_time")
+    @classmethod
+    def check_sleep_time(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_sleep_time(value)
 
 
-class ConfigUpdatePayload(BaseModel):
+class ConfigUpdatePayload(_StrictModel):
     enable_online_lookup: Optional[bool] = None
     llm_api_url: Optional[str] = None
     llm_api_key: Optional[str] = None
@@ -359,7 +405,10 @@ def create_app(
 
     @app.post("/api/products")
     async def upsert_product(payload: ProductUpsertPayload) -> dict[str, Any]:
-        return db.upsert_product(payload.model_dump())
+        try:
+            return db.upsert_product(payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # ------------------------------------------------------------------
     # Intakes
@@ -369,15 +418,14 @@ def create_app(
         profile_id: int = Query(...),
         since_iso: Optional[str] = Query(default=None),
     ) -> dict[str, Any]:
+        if since_iso is not None:
+            _parse_iso_or_400(since_iso, "since_iso")
         _, intakes = _resolve_profile_and_intakes(profile_id, since_iso=since_iso)
         return {"intakes": intakes}
 
     @app.post("/api/intakes")
     async def add_intake(payload: IntakePayload) -> dict[str, Any]:
-        try:
-            parse_iso_local(payload.start_time_iso)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Ungültiges Zeitformat (ISO-8601 erwartet).") from exc
+        _parse_iso_or_400(payload.start_time_iso, "start_time_iso")
 
         data = payload.model_dump()
         pid = int(data.pop("profile_id"))
@@ -389,10 +437,7 @@ def create_app(
 
     @app.put("/api/intakes/{intake_id}")
     async def update_intake(intake_id: int, payload: IntakePayload) -> dict[str, Any]:
-        try:
-            parse_iso_local(payload.start_time_iso)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Ungültiges Zeitformat (ISO-8601 erwartet).") from exc
+        _parse_iso_or_400(payload.start_time_iso, "start_time_iso")
 
         data = payload.model_dump()
         pid = int(data.pop("profile_id"))
@@ -426,7 +471,11 @@ def create_app(
         step_minutes: int = Query(default=5, ge=1, le=30),
     ) -> dict[str, Any]:
         profile, intakes = _resolve_profile_and_intakes(profile_id)
-        ref_dt = parse_iso_local(reference_time_iso) if reference_time_iso else None
+        ref_dt = (
+            _parse_iso_or_400(reference_time_iso, "reference_time_iso")
+            if reference_time_iso is not None
+            else None
+        )
         return generate_pk_series(
             intakes=intakes,
             profile=profile,
@@ -438,16 +487,14 @@ def create_app(
     async def optimize_timing(payload: OptimizePayload) -> dict[str, Any]:
         profile, intakes = _resolve_profile_and_intakes(payload.profile_id)
         ref_dt = (
-            parse_iso_local(payload.reference_time_iso)
-            if payload.reference_time_iso
+            _parse_iso_or_400(payload.reference_time_iso, "reference_time_iso")
+            if payload.reference_time_iso is not None
             else None
         )
         bed_dt = None
-        if payload.bedtime_iso:
-            bed_dt = parse_iso_local(payload.bedtime_iso)
+        if payload.bedtime_iso is not None:
+            bed_dt = _parse_iso_or_400(payload.bedtime_iso, "bedtime_iso")
         elif payload.sleep_time:
-            from datetime import datetime
-
             base_ref = ref_dt or datetime.now().replace(second=0, microsecond=0)
             bed_dt = resolve_next_bedtime(payload.sleep_time, base_ref)
 

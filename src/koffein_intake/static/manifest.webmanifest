@@ -1,0 +1,17 @@
+{
+  "name": "Koffein-Intake — Pharmakokinetik & Optimierung",
+  "short_name": "Koffein-Intake",
+  "lang": "de",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#9a3b10",
+  "icons": [
+    {
+      "src": "/static/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

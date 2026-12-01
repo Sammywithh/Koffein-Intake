@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -113,7 +114,9 @@ def save_config(paths: AppPaths, cfg: dict[str, Any]) -> dict[str, Any]:
     merged.update(cfg)
     paths.data_dir.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
-    tmp_path = paths.config_path.with_name(f".{paths.config_path.name}.{os.getpid()}.tmp")
+    tmp_path = paths.config_path.with_name(
+        f".{paths.config_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+    )
     try:
         with tmp_path.open("w", encoding="utf-8", newline="\n") as fh:
             fh.write(payload)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import threading
@@ -434,6 +435,8 @@ def _extract_quantity_from_text(text: str) -> tuple[float | None, str | None]:
     if not match:
         return None, None
     val = float(match.group(1))
+    if not math.isfinite(val) or val <= 0.0:
+        return None, None
     unit_raw = match.group(2)
     if unit_raw == "l":
         return round(val * 1000.0, 2), "ml"
@@ -911,7 +914,12 @@ class ProductLookupService:
             resp = client.post(api_url, json=body, headers=headers, timeout=5.0)
             if resp.status_code != 200:
                 return None
-            content = resp.json()["choices"][0]["message"]["content"]
+            payload = resp.json()
+            choices = payload.get("choices") or []
+            if not choices or not isinstance(choices[0], dict):
+                return None
+            message = choices[0].get("message") or {}
+            content = str(message.get("content") or "")
             match = re.search(r"\{.*\}", content, flags=re.DOTALL)
             if not match:
                 return None
