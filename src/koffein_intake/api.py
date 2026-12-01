@@ -11,7 +11,7 @@ from typing import Any, AsyncIterator, Callable, Literal, Optional, TypeVar
 import httpx
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -196,6 +196,17 @@ def create_app(
             headers={"Cache-Control": "no-cache"},
         )
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        logo_path = static_dir / "logo.svg"
+        if not logo_path.exists():
+            raise HTTPException(status_code=404, detail="Logo nicht gefunden.")
+        return Response(
+            content=logo_path.read_bytes(),
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
         db_ok = db.ping()
@@ -375,6 +386,25 @@ def create_app(
         if db.get_profile(pid) is None:
             raise HTTPException(status_code=404, detail="Profil nicht gefunden.")
         return db.add_intake(pid, data)
+
+    @app.put("/api/intakes/{intake_id}")
+    async def update_intake(intake_id: int, payload: IntakePayload) -> dict[str, Any]:
+        try:
+            parse_iso_local(payload.start_time_iso)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Ungültiges Zeitformat (ISO-8601 erwartet).") from exc
+
+        data = payload.model_dump()
+        pid = int(data.pop("profile_id"))
+        if pid == GUEST_PROFILE_ID:
+            updated = guest_store.update_intake(intake_id, data)
+        else:
+            if db.get_profile(pid) is None:
+                raise HTTPException(status_code=404, detail="Profil nicht gefunden.")
+            updated = db.update_intake(pid, intake_id, data)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Einnahme nicht gefunden.")
+        return updated
 
     @app.delete("/api/intakes/{intake_id}")
     async def delete_intake(intake_id: int, profile_id: int = Query(...)) -> dict[str, Any]:

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Koffein-Intake Logo">
+  <defs>
+    <linearGradient id="pk-stroke" x1="10" y1="14" x2="54" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f2ba57"/>
+      <stop offset="55%" stop-color="#e59648"/>
+      <stop offset="100%" stop-color="#c96a2b"/>
+    </linearGradient>
+    <linearGradient id="pk-fill" x1="26" y1="14" x2="26" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e59648" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#e59648" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Espresso-Badge mit Bernstein-Rahmen -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1d1b18" stroke="#e59648" stroke-width="2.5"/>
+
+  <!-- Dezente Messbasis -->
+  <line x1="12" y1="50" x2="52" y2="50" stroke="#3c372f" stroke-width="1.6" stroke-linecap="round"/>
+
+  <!-- Stilisierte Kaffeetasse / Laborgefäß -->
+  <path
+    d="M 16 32 H 41 V 41 C 41 46 37 49.5 32 49.5 H 25 C 20 49.5 16 46 16 41 Z"
+    fill="#27241f"
+    stroke="#ede8de"
+    stroke-width="2.6"
+    stroke-linejoin="round"
+  />
+  <!-- Tassenhenkel -->
+  <path
+    d="M 41 34.5 H 45.2 C 47.9 34.5 49.8 36.4 49.8 39 C 49.8 41.6 47.9 43.5 45.2 43.5 H 41"
+    fill="none"
+    stroke="#ede8de"
+    stroke-width="2.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Bateman-Pharmakokinetik-Fläche & Kurve -->
+  <path
+    d="M 11 36 C 16 36, 18.5 15.5, 26 15.5 C 33.5 15.5, 40 29.5, 53 32 L 53 37 L 11 37 Z"
+    fill="url(#pk-fill)"
+  />
+  <path
+    d="M 11 36 C 16 36, 18.5 15.5, 26 15.5 C 33.5 15.5, 40 29.5, 53 32"
+    fill="none"
+    stroke="url(#pk-stroke)"
+    stroke-width="3.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Peak-Indikator -->
+  <circle cx="26" cy="15.5" r="3.8" fill="#f2ba57" stroke="#1d1b18" stroke-width="1.5"/>
+</svg>

@@ -638,6 +638,54 @@ class DatabaseManager:
         assert row is not None
         return dict(row)
 
+    def update_intake(
+        self, profile_id: int, intake_id: int, data: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        with self._lock, self._connect() as conn:
+            existing = conn.execute(
+                "SELECT id FROM intakes WHERE id = ? AND profile_id = ?",
+                (intake_id, profile_id),
+            ).fetchone()
+            if existing is None:
+                return None
+
+            conn.execute(
+                """
+                UPDATE intakes SET
+                    product_id = ?,
+                    product_name = ?,
+                    unit = ?,
+                    standard_size = ?,
+                    consumed_amount = ?,
+                    consumed_percent = ?,
+                    caffeine_mg = ?,
+                    start_time_iso = ?,
+                    duration_minutes = ?,
+                    notes = ?
+                WHERE id = ? AND profile_id = ?
+                """,
+                (
+                    data.get("product_id"),
+                    str(data["product_name"]),
+                    str(data.get("unit", "ml")),
+                    float(data["standard_size"]),
+                    float(data["consumed_amount"]),
+                    float(data["consumed_percent"]),
+                    float(data["caffeine_mg"]),
+                    str(data["start_time_iso"]),
+                    float(data.get("duration_minutes", 0.0)),
+                    str(data.get("notes", "")),
+                    intake_id,
+                    profile_id,
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM intakes WHERE id = ? AND profile_id = ?",
+                (intake_id, profile_id),
+            ).fetchone()
+        assert row is not None
+        return dict(row)
+
     def delete_intake(self, profile_id: int, intake_id: int) -> bool:
         with self._lock, self._connect() as conn:
             cur = conn.execute(
@@ -705,6 +753,29 @@ class GuestSessionStore:
             self._next_id += 1
             self._intakes.append(entry)
             return deepcopy(entry)
+
+    def update_intake(
+        self, intake_id: int, data: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            for idx, item in enumerate(self._intakes):
+                if item["id"] == intake_id:
+                    updated = {
+                        **item,
+                        "product_id": data.get("product_id"),
+                        "product_name": str(data["product_name"]),
+                        "unit": str(data.get("unit", "ml")),
+                        "standard_size": float(data["standard_size"]),
+                        "consumed_amount": float(data["consumed_amount"]),
+                        "consumed_percent": float(data["consumed_percent"]),
+                        "caffeine_mg": float(data["caffeine_mg"]),
+                        "start_time_iso": str(data["start_time_iso"]),
+                        "duration_minutes": float(data.get("duration_minutes", 0.0)),
+                        "notes": str(data.get("notes", "")),
+                    }
+                    self._intakes[idx] = updated
+                    return deepcopy(updated)
+            return None
 
     def delete_intake(self, intake_id: int) -> bool:
         with self._lock:

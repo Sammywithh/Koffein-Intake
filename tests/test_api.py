@@ -360,4 +360,135 @@ def test_healthz_cache_headers_and_server_cli_env(tmp_path: Path, monkeypatch) -
     assert args.log_level == "warning"
 
 
+def test_intake_edit_endpoint_logo_and_history_ui(tmp_path: Path) -> None:
+    app = create_app(custom_dir=tmp_path / "edit_logo_test")
+    client = ASGITestClient(app)
+
+    # 1. Favicon & Logo-SVG + neue UI-Elemente in index.html
+    fav_resp = client.get("/favicon.ico")
+    assert fav_resp.status_code == 200
+    assert "<svg" in fav_resp.text
+
+    logo_path = Path(__file__).resolve().parents[1] / "src" / "koffein_intake" / "static" / "logo.svg"
+    assert logo_path.exists()
+    assert "<svg" in logo_path.read_text(encoding="utf-8")
+
+    html = client.get("/").text
+    assert "/static/logo.svg" in html
+    assert 'id="tab-btn-today"' in html
+    assert 'id="tab-btn-history"' in html
+    assert 'id="delete-intake-dialog"' in html
+    assert 'id="edit-intake-dialog"' in html
+
+    # 2. Einnahme anlegen (0 Min. Bolus) und anschließend über PUT auf 60 Min. ändern
+    pid = client.get("/api/profiles").json()["profiles"][0]["id"]
+    created = client.post(
+        "/api/intakes",
+        json={
+            "profile_id": pid,
+            "product_name": "Monster Energy",
+            "unit": "ml",
+            "standard_size": 500.0,
+            "consumed_amount": 500.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 160.0,
+            "start_time_iso": "2026-11-20T09:00:00",
+            "duration_minutes": 0.0,
+        },
+    ).json()
+
+    curve_before = client.get(
+        "/api/pharmacokinetics/curve",
+        params={"profile_id": pid, "reference_time_iso": "2026-11-20T10:00:00"},
+    ).json()
+
+    upd_resp = client.put(
+        f"/api/intakes/{created['id']}",
+        json={
+            "profile_id": pid,
+            "product_name": "Monster Energy",
+            "unit": "ml",
+            "standard_size": 500.0,
+            "consumed_amount": 500.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 160.0,
+            "start_time_iso": "2026-11-20T09:00:00",
+            "duration_minutes": 60.0,
+        },
+    )
+    assert upd_resp.status_code == 200
+    assert upd_resp.json()["duration_minutes"] == 60.0
+
+    curve_after = client.get(
+        "/api/pharmacokinetics/curve",
+        params={"profile_id": pid, "reference_time_iso": "2026-11-20T10:00:00"},
+    ).json()
+    assert curve_after["summary"]["daily_peak_mg"] < curve_before["summary"]["daily_peak_mg"]
+
+    # 3. Fehlerfälle: ungültiges Zeitformat (400) & unbekannte ID (404)
+    bad_time = client.put(
+        f"/api/intakes/{created['id']}",
+        json={
+            "profile_id": pid,
+            "product_name": "Monster Energy",
+            "unit": "ml",
+            "standard_size": 500.0,
+            "consumed_amount": 500.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 160.0,
+            "start_time_iso": "not-a-timestamp",
+            "duration_minutes": 30.0,
+        },
+    )
+    assert bad_time.status_code == 400
+
+    missing = client.put(
+        "/api/intakes/99999",
+        json={
+            "profile_id": pid,
+            "product_name": "Monster Energy",
+            "unit": "ml",
+            "standard_size": 500.0,
+            "consumed_amount": 500.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 160.0,
+            "start_time_iso": "2026-11-20T09:00:00",
+            "duration_minutes": 30.0,
+        },
+    )
+    assert missing.status_code == 404
+
+    # 4. Gastmodus PUT /api/intakes/{id}
+    guest_item = client.post(
+        "/api/intakes",
+        json={
+            "profile_id": -1,
+            "product_name": "Filterkaffee",
+            "unit": "ml",
+            "standard_size": 250.0,
+            "consumed_amount": 250.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 100.0,
+            "start_time_iso": "2026-11-20T08:00:00",
+            "duration_minutes": 10.0,
+        },
+    ).json()
+    guest_upd = client.put(
+        f"/api/intakes/{guest_item['id']}",
+        json={
+            "profile_id": -1,
+            "product_name": "Filterkaffee",
+            "unit": "ml",
+            "standard_size": 250.0,
+            "consumed_amount": 250.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 100.0,
+            "start_time_iso": "2026-11-20T08:00:00",
+            "duration_minutes": 30.0,
+        },
+    )
+    assert guest_upd.status_code == 200
+    assert guest_upd.json()["duration_minutes"] == 30.0
+
+
 

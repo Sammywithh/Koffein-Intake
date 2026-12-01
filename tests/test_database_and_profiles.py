@@ -206,3 +206,98 @@ def test_sqlite_wal_mode_ping_and_since_filter(tmp_path: Path) -> None:
     assert recent[0]["product_name"] == "Aktuell"
 
 
+def test_update_intake_sqlite_and_guest_mode(tmp_path: Path) -> None:
+    db = DatabaseManager(tmp_path / "update_intake.db", seed_default_profile=True)
+    p1 = db.list_profiles()[0]["id"]
+    p2 = db.create_profile({"name": "Zweitprofil"})["id"]
+
+    created = db.add_intake(
+        p1,
+        {
+            "product_name": "Monster Energy",
+            "unit": "ml",
+            "standard_size": 500.0,
+            "consumed_amount": 500.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 160.0,
+            "start_time_iso": "2026-11-20T09:00:00",
+            "duration_minutes": 15.0,
+        },
+    )
+
+    # Profil-Isolation: falsches Profil darf Eintrag nicht ändern
+    assert (
+        db.update_intake(
+            p2,
+            created["id"],
+            {
+                "product_name": "Manipuliert",
+                "unit": "ml",
+                "standard_size": 500.0,
+                "consumed_amount": 250.0,
+                "consumed_percent": 50.0,
+                "caffeine_mg": 80.0,
+                "start_time_iso": "2026-11-20T09:00:00",
+                "duration_minutes": 30.0,
+            },
+        )
+        is None
+    )
+
+    # Korrektes Profil aktualisiert Dauer, Menge und Dosis
+    updated = db.update_intake(
+        p1,
+        created["id"],
+        {
+            "product_name": "Monster Energy Ultra",
+            "unit": "ml",
+            "standard_size": 500.0,
+            "consumed_amount": 250.0,
+            "consumed_percent": 50.0,
+            "caffeine_mg": 80.0,
+            "start_time_iso": "2026-11-20T09:15:00",
+            "duration_minutes": 45.0,
+            "notes": "Langsam getrunken",
+        },
+    )
+    assert updated is not None
+    assert updated["id"] == created["id"]
+    assert updated["product_name"] == "Monster Energy Ultra"
+    assert updated["consumed_amount"] == 250.0
+    assert updated["caffeine_mg"] == 80.0
+    assert updated["duration_minutes"] == 45.0
+    assert updated["created_at"] == created["created_at"]
+
+    # Gastmodus-Update
+    guest = GuestSessionStore()
+    g_item = guest.add_intake(
+        {
+            "product_name": "Espresso",
+            "unit": "ml",
+            "standard_size": 30.0,
+            "consumed_amount": 30.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 63.0,
+            "start_time_iso": "2026-11-20T08:00:00",
+            "duration_minutes": 0.0,
+        }
+    )
+    g_updated = guest.update_intake(
+        g_item["id"],
+        {
+            "product_name": "Espresso Doppio",
+            "unit": "ml",
+            "standard_size": 60.0,
+            "consumed_amount": 60.0,
+            "consumed_percent": 100.0,
+            "caffeine_mg": 126.0,
+            "start_time_iso": "2026-11-20T08:05:00",
+            "duration_minutes": 10.0,
+        },
+    )
+    assert g_updated is not None
+    assert g_updated["product_name"] == "Espresso Doppio"
+    assert g_updated["duration_minutes"] == 10.0
+    assert guest.update_intake(9999, g_updated) is None
+
+

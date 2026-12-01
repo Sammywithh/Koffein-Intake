@@ -15,6 +15,11 @@
     dialogMode: "edit",
     consumedPercent: 100,
     lastPlotGeometry: null,
+    activeTab: "today",
+    historyRangeDays: "all",
+    historyQuery: "",
+    editingIntake: null,
+    deletingIntake: null,
   };
 
   const els = {
@@ -27,6 +32,13 @@
     btnResetGuest: document.getElementById("btn-reset-guest"),
     platformBadge: document.getElementById("platform-badge"),
     footerDbPath: document.getElementById("footer-db-path"),
+
+    tabBtnToday: document.getElementById("tab-btn-today"),
+    tabBtnHistory: document.getElementById("tab-btn-history"),
+    tabBadgeToday: document.getElementById("tab-badge-today"),
+    tabBadgeHistory: document.getElementById("tab-badge-history"),
+    panelToday: document.getElementById("panel-today"),
+    panelHistory: document.getElementById("panel-history"),
 
     kpiCurrentMg: document.getElementById("kpi-current-mg"),
     kpiCurrentPlasma: document.getElementById("kpi-current-plasma"),
@@ -46,6 +58,20 @@
 
     intakesCount: document.getElementById("intakes-count"),
     intakesTbody: document.getElementById("intakes-tbody"),
+    intakesHistoryHint: document.getElementById("intakes-history-hint"),
+
+    histKpiDays: document.getElementById("hist-kpi-days"),
+    histKpiEntries: document.getElementById("hist-kpi-entries"),
+    histKpiAvg: document.getElementById("hist-kpi-avg"),
+    histKpiAvgSub: document.getElementById("hist-kpi-avg-sub"),
+    histKpiMax: document.getElementById("hist-kpi-max"),
+    histKpiMaxSub: document.getElementById("hist-kpi-max-sub"),
+    histKpiTopProduct: document.getElementById("hist-kpi-top-product"),
+    histKpiTopSub: document.getElementById("hist-kpi-top-sub"),
+    historyFilteredCount: document.getElementById("history-filtered-count"),
+    historySearch: document.getElementById("history-search"),
+    historyRangeButtons: Array.from(document.querySelectorAll(".btn-hist-range")),
+    historyDaysList: document.getElementById("history-days-list"),
 
     productQuery: document.getElementById("product-query"),
     productDatalist: document.getElementById("product-datalist"),
@@ -62,14 +88,14 @@
     lblCaffStd: document.getElementById("lbl-caff-std"),
     btnSaveProduct: document.getElementById("btn-save-product"),
 
-    pctButtons: Array.from(document.querySelectorAll(".btn-pct")),
+    pctButtons: Array.from(document.querySelectorAll("#intake-form .btn-pct")),
     consumedAmount: document.getElementById("consumed-amount"),
     lblConsumedAmount: document.getElementById("lbl-consumed-amount"),
     consumedCaffeine: document.getElementById("consumed-caffeine"),
     startTime: document.getElementById("start-time"),
     btnSetNow: document.getElementById("btn-set-now"),
     durationMinutes: document.getElementById("duration-minutes"),
-    durationChips: Array.from(document.querySelectorAll(".btn-chip")),
+    durationChips: Array.from(document.querySelectorAll("#intake-form .btn-chip")),
     intakeDailyPreview: document.getElementById("intake-daily-preview"),
 
     optDosePreview: document.getElementById("opt-dose-preview"),
@@ -113,6 +139,28 @@
     guestProfileName: document.getElementById("guest-profile-name"),
     btnCloseGuestDialog: document.getElementById("btn-close-guest-dialog"),
     btnCancelGuestDialog: document.getElementById("btn-cancel-guest-dialog"),
+
+    deleteIntakeDialog: document.getElementById("delete-intake-dialog"),
+    deleteIntakeForm: document.getElementById("delete-intake-form"),
+    deleteIntakeSummary: document.getElementById("delete-intake-summary"),
+    btnCloseDeleteDialog: document.getElementById("btn-close-delete-dialog"),
+    btnCancelDeleteIntake: document.getElementById("btn-cancel-delete-intake"),
+
+    editIntakeDialog: document.getElementById("edit-intake-dialog"),
+    editIntakeForm: document.getElementById("edit-intake-form"),
+    btnCloseEditDialog: document.getElementById("btn-close-edit-dialog"),
+    btnCancelEditIntake: document.getElementById("btn-cancel-edit-intake"),
+    editProductName: document.getElementById("edit-product-name"),
+    editUnit: document.getElementById("edit-unit"),
+    editStdSize: document.getElementById("edit-std-size"),
+    editPctButtons: Array.from(document.querySelectorAll("#edit-intake-form .btn-edit-pct")),
+    lblEditConsumedAmount: document.getElementById("lbl-edit-consumed-amount"),
+    editConsumedAmount: document.getElementById("edit-consumed-amount"),
+    editCaffeineMg: document.getElementById("edit-caffeine-mg"),
+    editStartTime: document.getElementById("edit-start-time"),
+    btnEditSetNow: document.getElementById("btn-edit-set-now"),
+    editDurationMinutes: document.getElementById("edit-duration-minutes"),
+    editDurationChips: Array.from(document.querySelectorAll("#edit-intake-form .btn-edit-chip")),
 
     statusToast: document.getElementById("status-toast"),
   };
@@ -172,6 +220,52 @@
       hour: "2-digit",
       minute: "2-digit",
     });
+  }
+
+  function getLocalDateKey(input) {
+    const pad = (n) => String(n).padStart(2, "0");
+    if (input instanceof Date) {
+      return `${input.getFullYear()}-${pad(input.getMonth() + 1)}-${pad(input.getDate())}`;
+    }
+    const raw = String(input || "");
+    const dt = new Date(raw);
+    if (!Number.isNaN(dt.getTime())) {
+      return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+    }
+    return raw.slice(0, 10);
+  }
+
+  function formatDayHeading(dateKey) {
+    const parts = String(dateKey || "").split("-").map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return String(dateKey || "–");
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    const formatted = dt.toLocaleDateString("de-DE", {
+      weekday: "short",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (dateKey === getLocalDateKey(yesterday)) {
+      return `Gestern — ${formatted}`;
+    }
+    return formatted;
+  }
+
+  function splitIntakesForViews(intakes) {
+    const todayKey = getLocalDateKey(new Date());
+    const todayItems = [];
+    const pastItems = [];
+    for (const item of intakes || []) {
+      const key = getLocalDateKey(item.start_time_iso);
+      if (key >= todayKey) {
+        todayItems.push(item);
+      } else {
+        pastItems.push(item);
+      }
+    }
+    return { todayKey, todayItems, pastItems };
   }
 
   function unitLabel(unit) {
@@ -275,9 +369,12 @@
     state.intakes = intakeResp.intakes || [];
     state.curveData = curveResp;
     renderIntakesTable();
+    renderHistoryView();
     renderKPIs();
     recomputeConsumedCaffeine();
-    drawChart();
+    if (state.activeTab === "today") {
+      drawChart();
+    }
   }
 
   // ------------------------------------------------------------------
@@ -545,62 +642,447 @@
     }
   }
 
+  function switchTab(tabName) {
+    const nextTab = tabName === "history" ? "history" : "today";
+    state.activeTab = nextTab;
+    const isToday = nextTab === "today";
+
+    if (els.tabBtnToday && els.tabBtnHistory) {
+      els.tabBtnToday.classList.toggle("is-active", isToday);
+      els.tabBtnToday.setAttribute("aria-selected", String(isToday));
+      els.tabBtnToday.tabIndex = isToday ? 0 : -1;
+
+      els.tabBtnHistory.classList.toggle("is-active", !isToday);
+      els.tabBtnHistory.setAttribute("aria-selected", String(!isToday));
+      els.tabBtnHistory.tabIndex = !isToday ? 0 : -1;
+    }
+
+    if (els.panelToday) els.panelToday.hidden = !isToday;
+    if (els.panelHistory) els.panelHistory.hidden = isToday;
+
+    if (isToday) {
+      requestAnimationFrame(() => drawChart(null));
+    }
+  }
+
+  function createIntakeRow(item, { showDateWithTime = false } = {}) {
+    const tr = document.createElement("tr");
+
+    const tdName = document.createElement("td");
+    tdName.textContent = item.product_name;
+
+    const tdAmount = document.createElement("td");
+    tdAmount.textContent = `${item.consumed_amount} ${unitLabel(item.unit)} (${Math.round(item.consumed_percent)} %)`;
+
+    const tdCaff = document.createElement("td");
+    tdCaff.textContent = `${Number(item.caffeine_mg).toFixed(1)} mg`;
+
+    const tdStart = document.createElement("td");
+    tdStart.textContent = showDateWithTime
+      ? formatDateTimeShort(item.start_time_iso)
+      : `${formatTimeShort(item.start_time_iso)} Uhr`;
+
+    const tdDur = document.createElement("td");
+    tdDur.textContent = `${Math.round(item.duration_minutes)} Min.`;
+
+    const tdAct = document.createElement("td");
+    const actGroup = document.createElement("div");
+    actGroup.className = "table-actions";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "btn btn-small btn-secondary";
+    editBtn.textContent = "Bearbeiten";
+    editBtn.addEventListener("click", () => openEditIntakeDialog(item));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn btn-small btn-outline btn-danger-outline";
+    delBtn.textContent = "Entfernen";
+    delBtn.addEventListener("click", () => openDeleteIntakeDialog(item));
+
+    actGroup.append(editBtn, delBtn);
+    tdAct.appendChild(actGroup);
+
+    tr.append(tdName, tdAmount, tdCaff, tdStart, tdDur, tdAct);
+    return tr;
+  }
+
   function renderIntakesTable() {
-    const items = state.intakes || [];
-    els.intakesCount.textContent = `${items.length} ${items.length === 1 ? "Eintrag" : "Einträge"}`;
+    const { todayKey, todayItems, pastItems } = splitIntakesForViews(state.intakes);
+    const pastDayCount = new Set(pastItems.map((i) => getLocalDateKey(i.start_time_iso))).size;
+
+    els.intakesCount.textContent = `${todayItems.length} ${todayItems.length === 1 ? "Eintrag" : "Einträge"} heute`;
+    if (els.tabBadgeToday) {
+      els.tabBadgeToday.textContent = String(todayItems.length);
+    }
+
+    if (els.intakesHistoryHint) {
+      if (pastDayCount > 0) {
+        els.intakesHistoryHint.hidden = false;
+        els.intakesHistoryHint.textContent =
+          `${pastDayCount} vergangene ${pastDayCount === 1 ? "Tag" : "Tage"} (${pastItems.length} ${pastItems.length === 1 ? "Eintrag" : "Einträge"}) im Tab „Verlauf & Historie“ ansehen →`;
+      } else {
+        els.intakesHistoryHint.hidden = true;
+      }
+    }
+
     els.intakesTbody.textContent = "";
 
-    if (items.length === 0) {
+    if (todayItems.length === 0) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
       td.colSpan = 6;
       td.className = "empty-cell";
-      td.textContent = "Noch keine Einnahmen erfasst.";
+      td.textContent = "Heute noch keine Einnahmen protokolliert.";
       tr.appendChild(td);
       els.intakesTbody.appendChild(tr);
       return;
     }
 
-    for (const item of items) {
-      const tr = document.createElement("tr");
+    for (const item of todayItems) {
+      const isFutureDay = getLocalDateKey(item.start_time_iso) > todayKey;
+      els.intakesTbody.appendChild(createIntakeRow(item, { showDateWithTime: isFutureDay }));
+    }
+  }
 
-      const tdName = document.createElement("td");
-      tdName.textContent = item.product_name;
+  function renderHistoryView() {
+    if (!els.historyDaysList) return;
 
-      const tdAmount = document.createElement("td");
-      tdAmount.textContent = `${item.consumed_amount} ${unitLabel(item.unit)} (${Math.round(item.consumed_percent)} %)`;
+    const { pastItems } = splitIntakesForViews(state.intakes);
+    const prof = getActiveProfile();
+    const maxDaily = Math.max(25, Number(prof?.max_daily_dose_mg ?? 400));
 
-      const tdCaff = document.createElement("td");
-      tdCaff.textContent = `${Number(item.caffeine_mg).toFixed(1)} mg`;
+    // Gruppierung nach lokalem Kalendertag (neuester Tag zuerst)
+    const groupsMap = new Map();
+    for (const item of pastItems) {
+      const key = getLocalDateKey(item.start_time_iso);
+      if (!groupsMap.has(key)) {
+        groupsMap.set(key, { dateKey: key, items: [], totalMg: 0 });
+      }
+      const grp = groupsMap.get(key);
+      grp.items.push(item);
+      grp.totalMg += Math.max(0, Number(item.caffeine_mg || 0));
+    }
 
-      const tdStart = document.createElement("td");
-      tdStart.textContent = formatDateTimeShort(item.start_time_iso);
+    const allGroups = Array.from(groupsMap.values()).sort((a, b) =>
+      b.dateKey.localeCompare(a.dateKey)
+    );
 
-      const tdDur = document.createElement("td");
-      tdDur.textContent = `${Math.round(item.duration_minutes)} Min.`;
+    if (els.tabBadgeHistory) {
+      els.tabBadgeHistory.textContent = `${allGroups.length} ${allGroups.length === 1 ? "Tag" : "Tage"}`;
+    }
 
-      const tdAct = document.createElement("td");
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "btn btn-small btn-outline";
-      delBtn.textContent = "Entfernen";
-      delBtn.addEventListener("click", async () => {
-        try {
-          await apiFetch(`/api/intakes/${item.id}?profile_id=${state.activeProfileId}`, {
-            method: "DELETE",
-          });
-          state.optimizerData = null;
-          els.optimizerResults.hidden = true;
-          await refreshProfileData();
-          showToast("Eintrag entfernt.");
-        } catch (err) {
-          showToast(`Fehler: ${err.message}`);
+    // Historien-KPIs über alle vergangenen Tage
+    if (els.histKpiDays) {
+      els.histKpiDays.textContent = String(allGroups.length);
+      els.histKpiEntries.textContent =
+        `${pastItems.length} ${pastItems.length === 1 ? "Eintrag" : "Einträge"} gesamt`;
+    }
+
+    if (allGroups.length > 0) {
+      const totalAllMg = allGroups.reduce((sum, g) => sum + g.totalMg, 0);
+      const avgMg = totalAllMg / allGroups.length;
+      const maxGroup = allGroups.reduce((best, g) => (g.totalMg > best.totalMg ? g : best), allGroups[0]);
+
+      const productCounts = new Map();
+      for (const item of pastItems) {
+        const pname = String(item.product_name || "Unbekannt").trim();
+        productCounts.set(pname, (productCounts.get(pname) || 0) + 1);
+      }
+      let topName = "–";
+      let topCount = 0;
+      for (const [pname, count] of productCounts.entries()) {
+        if (count > topCount) {
+          topName = pname;
+          topCount = count;
         }
-      });
-      tdAct.appendChild(delBtn);
+      }
 
-      tr.append(tdName, tdAmount, tdCaff, tdStart, tdDur, tdAct);
-      els.intakesTbody.appendChild(tr);
+      els.histKpiAvg.textContent = `${avgMg.toFixed(1)} mg`;
+      els.histKpiAvgSub.textContent = `${((avgMg / maxDaily) * 100).toFixed(0)} % vom Tageslimit (${maxDaily.toFixed(0)} mg)`;
+      els.histKpiMax.textContent = `${maxGroup.totalMg.toFixed(1)} mg`;
+      els.histKpiMaxSub.textContent = formatDayHeading(maxGroup.dateKey);
+      els.histKpiTopProduct.textContent = topName;
+      els.histKpiTopSub.textContent = `${topCount}× in vergangenen Tagen`;
+    } else {
+      els.histKpiAvg.textContent = "0,0 mg";
+      els.histKpiAvgSub.textContent = "an protokollierten Tagen";
+      els.histKpiMax.textContent = "0,0 mg";
+      els.histKpiMaxSub.textContent = "Noch keine Daten";
+      els.histKpiTopProduct.textContent = "–";
+      els.histKpiTopSub.textContent = "Noch keine Daten";
+    }
+
+    // Zeitraum- & Suchfilter anwenden
+    let cutoffKey = null;
+    if (state.historyRangeDays !== "all") {
+      const daysBack = Number(state.historyRangeDays);
+      if (!Number.isNaN(daysBack) && daysBack > 0) {
+        const cutoffDate = new Date();
+        cutoffDate.setDate(cutoffDate.getDate() - daysBack);
+        cutoffKey = getLocalDateKey(cutoffDate);
+      }
+    }
+
+    const q = state.historyQuery.trim().toLowerCase();
+    const filteredGroups = [];
+    for (const grp of allGroups) {
+      if (cutoffKey && grp.dateKey < cutoffKey) continue;
+      const heading = formatDayHeading(grp.dateKey);
+      if (!q) {
+        filteredGroups.push({ ...grp, heading, visibleItems: grp.items });
+        continue;
+      }
+      const dateMatches =
+        heading.toLowerCase().includes(q) || grp.dateKey.toLowerCase().includes(q);
+      const matchingItems = dateMatches
+        ? grp.items
+        : grp.items.filter((i) => String(i.product_name || "").toLowerCase().includes(q));
+      if (matchingItems.length > 0) {
+        filteredGroups.push({ ...grp, heading, visibleItems: matchingItems });
+      }
+    }
+
+    if (els.historyFilteredCount) {
+      els.historyFilteredCount.textContent =
+        `${filteredGroups.length} ${filteredGroups.length === 1 ? "Tag" : "Tage"}`;
+    }
+
+    els.historyDaysList.textContent = "";
+
+    if (allGroups.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "history-empty-state";
+      empty.textContent =
+        "Noch keine vergangenen Tage vorhanden. Sobald Einträge von früheren Kalendertagen vorliegen, erscheinen sie hier tagesweise gruppiert.";
+      els.historyDaysList.appendChild(empty);
+      return;
+    }
+
+    if (filteredGroups.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "history-empty-state";
+      empty.textContent = "Keine vergangenen Einträge für den aktuellen Filter gefunden.";
+      els.historyDaysList.appendChild(empty);
+      return;
+    }
+
+    filteredGroups.forEach((grp, idx) => {
+      const details = document.createElement("details");
+      details.className = "history-day-card";
+      if (idx < 5 || q.length > 0) {
+        details.open = true;
+      }
+
+      const summary = document.createElement("summary");
+      summary.className = "history-day-summary";
+
+      const titleGroup = document.createElement("span");
+      titleGroup.className = "history-day-title-group";
+
+      const chevron = document.createElement("span");
+      chevron.className = "history-day-chevron";
+      chevron.setAttribute("aria-hidden", "true");
+      chevron.textContent = "▶";
+
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "history-day-title";
+      titleSpan.textContent = grp.heading;
+
+      titleGroup.append(chevron, titleSpan);
+
+      const meta = document.createElement("span");
+      meta.className = "history-day-meta";
+
+      const countSpan = document.createElement("span");
+      countSpan.className = "count-tag";
+      countSpan.textContent =
+        `${grp.items.length} ${grp.items.length === 1 ? "Eintrag" : "Einträge"}`;
+
+      const pct = (grp.totalMg / maxDaily) * 100;
+      const dosePill = document.createElement("span");
+      dosePill.className =
+        "history-dose-pill " +
+        (grp.totalMg > maxDaily ? "is-danger" : pct >= 75 ? "is-warn" : "is-ok");
+      dosePill.textContent = `${grp.totalMg.toFixed(1)} / ${maxDaily.toFixed(0)} mg (${pct.toFixed(0)} %)`;
+
+      meta.append(countSpan, dosePill);
+      summary.append(titleGroup, meta);
+
+      const body = document.createElement("div");
+      body.className = "history-day-body";
+
+      const scrollWrap = document.createElement("div");
+      scrollWrap.className = "table-scroll";
+
+      const table = document.createElement("table");
+      table.className = "intake-table";
+
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      for (const col of ["Produkt", "Menge (Anteil)", "Koffein", "Startzeit", "Dauer", "Aktion"]) {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = col;
+        headRow.appendChild(th);
+      }
+      thead.appendChild(headRow);
+
+      const tbody = document.createElement("tbody");
+      for (const item of grp.visibleItems) {
+        tbody.appendChild(createIntakeRow(item, { showDateWithTime: false }));
+      }
+
+      table.append(thead, tbody);
+      scrollWrap.appendChild(table);
+      body.appendChild(scrollWrap);
+      details.append(summary, body);
+      els.historyDaysList.appendChild(details);
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Delete Confirmation & Edit Intake Modal Dialogs
+  // ------------------------------------------------------------------
+  function openDeleteIntakeDialog(item) {
+    state.deletingIntake = item;
+    els.deleteIntakeSummary.textContent = "";
+
+    const title = document.createElement("strong");
+    title.textContent = item.product_name;
+
+    const line1 = document.createElement("span");
+    line1.textContent =
+      `${item.consumed_amount} ${unitLabel(item.unit)} (${Math.round(item.consumed_percent)} %) · ${Number(item.caffeine_mg).toFixed(1)} mg Koffein`;
+
+    const line2 = document.createElement("span");
+    line2.className = "confirm-summary-meta";
+    line2.textContent =
+      `Start: ${formatDateTimeShort(item.start_time_iso)} Uhr · Dauer: ${Math.round(item.duration_minutes)} Min.`;
+
+    els.deleteIntakeSummary.append(title, line1, line2);
+    els.deleteIntakeDialog.showModal();
+  }
+
+  async function handleConfirmDeleteIntake(event) {
+    event.preventDefault();
+    const item = state.deletingIntake;
+    if (!item) return;
+
+    try {
+      await apiFetch(`/api/intakes/${item.id}?profile_id=${state.activeProfileId}`, {
+        method: "DELETE",
+      });
+      state.deletingIntake = null;
+      await closeTopLayer(els.deleteIntakeDialog);
+      state.optimizerData = null;
+      els.optimizerResults.hidden = true;
+      await refreshProfileData();
+      showToast(`Eintrag entfernt: ${item.product_name}`);
+    } catch (err) {
+      showToast(`Löschen fehlgeschlagen: ${err.message}`);
+    }
+  }
+
+  function updateEditUnitLabel() {
+    const unit = els.editUnit.value;
+    els.lblEditConsumedAmount.textContent = `Menge (${unitLabel(unit)})`;
+  }
+
+  function syncEditPctButtons(pct) {
+    for (const btn of els.editPctButtons) {
+      const isMatch = Math.abs(Number(btn.dataset.pct) - pct) < 0.35;
+      btn.classList.toggle("active", isMatch);
+      btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+    }
+  }
+
+  function setEditConsumedPercent(pct) {
+    const stdSize = Math.max(0.01, Number(els.editStdSize.value) || 0);
+    const amount = Number(((stdSize * pct) / 100).toFixed(2));
+    els.editConsumedAmount.value = String(amount);
+    recomputeEditCaffeineFromAmount();
+  }
+
+  function recomputeEditCaffeineFromAmount() {
+    if (!state.editingIntake) return;
+    const stdSize = Math.max(0.01, Number(els.editStdSize.value) || 0);
+    const amount = Math.max(0, Number(els.editConsumedAmount.value) || 0);
+    const pct = (amount / stdSize) * 100;
+    syncEditPctButtons(pct);
+    const caffPerStd = Math.max(0, Number(state.editingIntake.caffeinePerStd || 0));
+    const doseMg = Number(((caffPerStd * amount) / stdSize).toFixed(2));
+    els.editCaffeineMg.value = String(doseMg);
+  }
+
+  function openEditIntakeDialog(item) {
+    const stdSize = Math.max(0.01, Number(item.standard_size || 250));
+    const amount = Math.max(0.01, Number(item.consumed_amount || stdSize));
+    const caffMg = Math.max(0, Number(item.caffeine_mg || 0));
+    const caffeinePerStd = (caffMg * stdSize) / amount;
+
+    state.editingIntake = {
+      ...item,
+      caffeinePerStd,
+    };
+
+    els.editProductName.value = item.product_name || "";
+    els.editUnit.value = item.unit || "ml";
+    els.editStdSize.value = String(stdSize);
+    els.editConsumedAmount.value = String(amount);
+    els.editCaffeineMg.value = String(Number(caffMg.toFixed(2)));
+    const parsedStart = new Date(item.start_time_iso);
+    els.editStartTime.value = !Number.isNaN(parsedStart.getTime())
+      ? toLocalInputValue(parsedStart)
+      : String(item.start_time_iso || "").slice(0, 16);
+    els.editDurationMinutes.value = String(Math.round(Number(item.duration_minutes || 0)));
+
+    updateEditUnitLabel();
+    syncEditPctButtons((amount / stdSize) * 100);
+    els.editIntakeDialog.showModal();
+  }
+
+  async function handleUpdateIntake(event) {
+    event.preventDefault();
+    if (!els.editIntakeForm.reportValidity() || !state.editingIntake) return;
+
+    const orig = state.editingIntake;
+    const name = els.editProductName.value.trim() || orig.product_name;
+    const unit = els.editUnit.value;
+    const stdSize = Math.max(0.01, Number(els.editStdSize.value));
+    const amount = Math.max(0.01, Number(els.editConsumedAmount.value));
+    const pct = Number(((amount / stdSize) * 100).toFixed(1));
+    const doseMg = Math.max(0, Number(els.editCaffeineMg.value));
+    const startVal = els.editStartTime.value;
+    const startIso = startVal.length === 16 ? `${startVal}:00` : startVal;
+    const durMin = Math.max(0, Number(els.editDurationMinutes.value));
+
+    try {
+      await apiFetch(`/api/intakes/${orig.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          profile_id: state.activeProfileId,
+          product_id: name === orig.product_name ? (orig.product_id ?? null) : null,
+          product_name: name,
+          unit,
+          standard_size: stdSize,
+          consumed_amount: amount,
+          consumed_percent: pct,
+          caffeine_mg: doseMg,
+          start_time_iso: startIso,
+          duration_minutes: durMin,
+          notes: orig.notes || "",
+        }),
+      });
+      state.editingIntake = null;
+      await closeTopLayer(els.editIntakeDialog);
+      state.optimizerData = null;
+      els.optimizerResults.hidden = true;
+      await refreshProfileData();
+      showToast(`Eintrag aktualisiert: ${name} (${doseMg.toFixed(1)} mg · ${Math.round(durMin)} Min.)`);
+    } catch (err) {
+      showToast(`Aktualisierung fehlgeschlagen: ${err.message}`);
     }
   }
 
@@ -1418,7 +1900,12 @@
   function installUiEnhancements() {
     initHelpPopovers();
 
-    const dialogs = [els.profileDialog, els.guestSaveDialog].filter(Boolean);
+    const dialogs = [
+      els.profileDialog,
+      els.guestSaveDialog,
+      els.deleteIntakeDialog,
+      els.editIntakeDialog,
+    ].filter(Boolean);
     for (const dlg of dialogs) {
       dlg.addEventListener("cancel", (event) => {
         event.preventDefault();
@@ -1525,6 +2012,121 @@
     els.btnCloseGuestDialog.addEventListener("click", () => closeTopLayer(els.guestSaveDialog));
     els.btnCancelGuestDialog.addEventListener("click", () => closeTopLayer(els.guestSaveDialog));
 
+    // Tab-Umschaltung (Heute vs. Historie) inkl. Tastatur-Navigation
+    if (els.tabBtnToday && els.tabBtnHistory) {
+      els.tabBtnToday.addEventListener("click", () => switchTab("today"));
+      els.tabBtnHistory.addEventListener("click", () => switchTab("history"));
+      const tabButtons = [els.tabBtnToday, els.tabBtnHistory];
+      for (const btn of tabButtons) {
+        btn.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+            e.preventDefault();
+            const next = btn === els.tabBtnToday ? els.tabBtnHistory : els.tabBtnToday;
+            switchTab(next === els.tabBtnToday ? "today" : "history");
+            next.focus();
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            switchTab("today");
+            els.tabBtnToday.focus();
+          } else if (e.key === "End") {
+            e.preventDefault();
+            switchTab("history");
+            els.tabBtnHistory.focus();
+          }
+        });
+      }
+    }
+
+    if (els.intakesHistoryHint) {
+      els.intakesHistoryHint.addEventListener("click", () => switchTab("history"));
+    }
+
+    if (els.historySearch) {
+      els.historySearch.addEventListener("input", () => {
+        state.historyQuery = els.historySearch.value || "";
+        renderHistoryView();
+      });
+    }
+
+    for (const rangeBtn of els.historyRangeButtons) {
+      rangeBtn.addEventListener("click", () => {
+        state.historyRangeDays = rangeBtn.dataset.days || "all";
+        for (const btn of els.historyRangeButtons) {
+          const active = btn === rangeBtn;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+        }
+        renderHistoryView();
+      });
+    }
+
+    // Lösch-Bestätigungsdialog
+    if (els.deleteIntakeForm) {
+      els.deleteIntakeForm.addEventListener("submit", handleConfirmDeleteIntake);
+    }
+    if (els.btnCloseDeleteDialog) {
+      els.btnCloseDeleteDialog.addEventListener("click", () => {
+        state.deletingIntake = null;
+        closeTopLayer(els.deleteIntakeDialog);
+      });
+    }
+    if (els.btnCancelDeleteIntake) {
+      els.btnCancelDeleteIntake.addEventListener("click", () => {
+        state.deletingIntake = null;
+        closeTopLayer(els.deleteIntakeDialog);
+      });
+    }
+
+    // Einnahme-Bearbeiten-Dialog
+    if (els.editIntakeForm) {
+      els.editIntakeForm.addEventListener("submit", handleUpdateIntake);
+    }
+    if (els.btnCloseEditDialog) {
+      els.btnCloseEditDialog.addEventListener("click", () => {
+        state.editingIntake = null;
+        closeTopLayer(els.editIntakeDialog);
+      });
+    }
+    if (els.btnCancelEditIntake) {
+      els.btnCancelEditIntake.addEventListener("click", () => {
+        state.editingIntake = null;
+        closeTopLayer(els.editIntakeDialog);
+      });
+    }
+    if (els.editUnit) {
+      els.editUnit.addEventListener("change", updateEditUnitLabel);
+    }
+    if (els.editStdSize) {
+      els.editStdSize.addEventListener("input", recomputeEditCaffeineFromAmount);
+    }
+    if (els.editConsumedAmount) {
+      els.editConsumedAmount.addEventListener("input", recomputeEditCaffeineFromAmount);
+    }
+    if (els.editCaffeineMg) {
+      els.editCaffeineMg.addEventListener("input", () => {
+        if (!state.editingIntake) return;
+        const stdSize = Math.max(0.01, Number(els.editStdSize.value) || 0);
+        const amount = Math.max(0.01, Number(els.editConsumedAmount.value) || 0);
+        const doseMg = Math.max(0, Number(els.editCaffeineMg.value) || 0);
+        state.editingIntake.caffeinePerStd = (doseMg * stdSize) / amount;
+      });
+    }
+    for (const btn of els.editPctButtons) {
+      btn.addEventListener("click", () => {
+        setEditConsumedPercent(Number(btn.dataset.pct));
+      });
+    }
+    for (const chip of els.editDurationChips) {
+      chip.addEventListener("click", () => {
+        els.editDurationMinutes.value = chip.dataset.dur;
+      });
+    }
+    if (els.btnEditSetNow) {
+      els.btnEditSetNow.addEventListener("click", () => {
+        els.editStartTime.value = toLocalInputValue(new Date());
+      });
+    }
+
     els.btnEditProfile.addEventListener("click", () => openProfileDialog("edit"));
     els.btnNewProfile.addEventListener("click", () => openProfileDialog("new"));
     els.btnCloseDialog.addEventListener("click", () => closeTopLayer(els.profileDialog));
@@ -1627,7 +2229,9 @@
         state.activeProfileId === null ||
         state.optimizerData !== null ||
         els.profileDialog?.open ||
-        els.guestSaveDialog?.open
+        els.guestSaveDialog?.open ||
+        els.editIntakeDialog?.open ||
+        els.deleteIntakeDialog?.open
       ) {
         return;
       }
