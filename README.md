@@ -2,6 +2,8 @@
 
 Eine plattformunabhängige lokale Desktop-/Web-Anwendung zur Erfassung, Überwachung und pharmakokinetischen Optimierung der Koffeineinnahme unter **Windows (10/11)** und **Linux (Debian/Ubuntu, X11 & Wayland)**.
 
+> **Hinweis zur Entstehung (Vibecoding):** Dieses Programm ist durch Vibecoding (KI-gestützte Entwicklung) entstanden. Die Codebasis wurde KI-generiert und anschließend strukturiert auditiert, gehärtet sowie per Unit-Tests und Live-Prüfungen getestet. Die Nutzung erfolgt dennoch auf eigene Verantwortung; vor dem Einsatz auf produktiven Systemen sollte der Code nach eigenem Ermessen geprüft werden.
+
 ## Architektur & Plattformunabhängigkeit
 
 - **Pure-Python Stack:** FastAPI + Uvicorn + Pydantic + SQLite3 + `platformdirs` + `httpx`. Keine plattformspezifischen Compiler-Abhängigkeiten oder Display-Server-Hacks (funktioniert unter Windows sowie Linux X11/Wayland identisch).
